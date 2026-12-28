@@ -114,7 +114,7 @@ pnpm test:visual:update -g ui-button   # rewrite their baselines after an intend
   other system. Never write baselines with a Playwright on the host.
 - A story also fails when text or a control runs off the side of the screen, or when a date field is too narrow for its
   value, whatever its baseline shows. The map may be wider, because it scrolls.
-- There is no tolerance: one moved pixel fails. Commit rewritten PNGs with the change that moved them.
+- One moved pixel fails. Only a colour that is off by 1 of 255 passes, because processors round differently. Commit rewritten PNGs with the change that moved them.
 - The clock stands at `NOW` in `components/blocker-map/fixtures.ts`, in UTC and British English.
 - The image tag follows the exact `@playwright/test` version in `package.json`. Updating Playwright can move pixels:
   rewrite the baselines in the same change. Keep `playwright` at the same version.

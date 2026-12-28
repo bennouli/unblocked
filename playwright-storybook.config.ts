@@ -35,10 +35,11 @@ export default defineConfig({
     ? [["blob"]]
     : [["list"], ["html", { open: "never" }]],
   expect: {
-    // No tolerance: a pixel that moved is a finding.
+    // A pixel that moved is a finding. The threshold only lets a colour be off by 1 of 255, which nobody can see: soft
+    // edges in the dark theme are rounded that much differently on the ARM of a Mac and on CI. Off by 2 fails.
     toHaveScreenshot: {
       maxDiffPixels: 0,
-      threshold: 0,
+      threshold: 0.005,
       animations: "disabled",
     },
   },
