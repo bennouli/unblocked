@@ -1,0 +1,80 @@
+# Unblocked
+
+A blocker map for one goal at a time. Type a goal, answer "What's stopping you?"
+until you reach steps you could do today, then do one while the rest is hidden.
+
+```sh
+pnpm install
+pnpm dev     # http://localhost:3000
+pnpm build
+pnpm lint
+pnpm format                   # Prettier; `pnpm format:check` only checks
+pnpm test    # unit and integration tests
+```
+
+- `lib/graph.ts`: the rules (what is blocked, ready, waiting)
+- `lib/map-layout.ts`: where the boxes and arrows go
+- `lib/goal-store.ts`: app state, undo and every action
+- `lib/goal-storage.ts`: saving, currently to this browser's localStorage
+- `app/manifest.ts`, `lib/service-worker.js`: the installable app, see below
+- `components/blocker-map/`: the screens
+- `components/ui/`: shadcn/ui components, restyled
+- `index.html`: the original prototype
+
+## Installable app
+
+The app can be installed, and after the first visit it opens without a network. The service worker always asks the
+network first and falls back to the page it stored, so an update shows on the next visit. It needs HTTPS or localhost,
+and only runs in a production build: `pnpm build && pnpm start`.
+
+The icons in `app/` and `public/` are all drawn from `app/icon.svg`. Export the PNGs again when you change it.
+
+## Storybook
+
+Stories sit next to their component (`*.stories.tsx`).
+
+```sh
+pnpm storybook         # http://localhost:6006
+pnpm build-storybook   # static build in storybook-static/
+```
+
+Stories never touch localStorage: `.storybook/preview.tsx` mocks `lib/goal-storage.ts`, and
+`components/blocker-map/story-goals.ts` resets the store before each story and seeds goals.
+
+## Tests
+
+`AGENTS.md` says which layer a test belongs in.
+
+```sh
+pnpm test:unit                # lib/*.test.ts, in Node
+pnpm test:integration         # the play functions of the stories, in Chromium
+pnpm test:e2e                 # e2e/, against a production build on port 3107
+pnpm test:visual              # screenshots of every story, in Docker
+pnpm test:mutation            # do the unit tests notice changes to the code they cover?
+```
+
+`pnpm test:mutation --mutate lib/graph.ts` checks one file. The report is `reports/mutation/mutation.html`. Stryker can't
+run the integration tests; `AGENTS.md` has the method for code that they cover.
+
+Integration and e2e tests need a browser once: `pnpm exec playwright install chromium`.
+
+### Screenshot tests
+
+Every story is compared with a PNG in `visual/__screenshots__`, at 320, 744, 1024 and 1440 px in the light theme and at
+1024 px in the dark theme. There is no list to keep: a new story is a new test. A story with a play function is
+captured in the state the function ends in.
+
+```sh
+pnpm test:visual -g ui-button          # only tests whose title matches; no -- before the arguments
+pnpm test:visual:update -g ui-button   # rewrite their baselines after an intended change
+```
+
+- Both need Docker. They run Playwright in the Linux image that CI uses, because text renders differently on every
+  other system. Never write baselines with a Playwright on the host.
+- A story also fails when text or a control runs off the side of the screen, or when a date field is too narrow for its
+  value, whatever its baseline shows. The map may be wider, because it scrolls.
+- There is no tolerance: one moved pixel fails. Commit rewritten PNGs with the change that moved them.
+- The clock stands at `NOW` in `components/blocker-map/fixtures.ts`, in UTC and British English.
+- The image tag follows the exact `@playwright/test` version in `package.json`. Updating Playwright can move pixels:
+  rewrite the baselines in the same change. Keep `playwright` at the same version.
+- In CI, the `playwright-report` artifact of a failed `Story snapshots` check has the expected, actual and diff images.

@@ -1,0 +1,11 @@
+# Prettier also skips everything in .gitignore.
+
+# The original prototype, kept as it was
+index.html
+
+# Generated
+pnpm-lock.yaml
+.storybook/storybook.lock
+
+# Personal Claude Code settings
+.claude
