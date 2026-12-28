@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono"
 import { bodyLimit } from "hono/body-limit"
 import { createMiddleware } from "hono/factory"
 
+import { APPLE_RETURNS } from "../shared/apple"
 import { MAX_REQUEST_BYTES } from "../shared/limits"
 import {
   readCursor,
@@ -10,12 +11,18 @@ import {
   type SyncResponse,
 } from "../shared/protocol"
 import { createAccounts, type Accounts } from "./accounts"
-import { byKindOfClient } from "./clients"
+import { byKindOfClient, wantsToken } from "./clients"
 import { errorAnswer } from "./errors"
 import { readGoals, syncGoals } from "./goals"
 
 const SIGN_OUT = "/api/auth/sign-out"
 const DELETE_USER = "/api/auth/delete-user"
+/** A browser starts signing in with Apple. */
+const APPLE_START = "/api/auth/sign-in/social"
+/** It comes back. This address is registered with Apple. */
+const APPLE_RETURN = "/api/auth/callback/apple"
+/** The iOS app has been to Apple itself. */
+const APPLE_APP = "/api/auth/sign-in/apple"
 
 /**
  * The routes of Better Auth that there are. It has many more, and some must not be reachable: those that use a code to set
@@ -28,6 +35,12 @@ const AUTH_ROUTES = [
   `POST ${SIGN_OUT}`,
   `POST ${DELETE_USER}`,
 ]
+/** Only where Apple is set up. `POST` to APPLE_RETURN isn't among them: `backFromApple` answers that. */
+const APPLE_ROUTES = [
+  `POST ${APPLE_START}`,
+  `GET ${APPLE_RETURN}`,
+  `POST ${APPLE_APP}`,
+]
 
 /** For a request to a route of Better Auth, which has no limit of its own. The largest real one has some 300 bytes. */
 const MAX_AUTH_BYTES = 4 * 1024
@@ -36,12 +49,15 @@ const MAX_AUTH_BYTES = 4 * 1024
  * The path as it was sent, not as Hono decodes it: Better Auth counts requests by path, in a row for each, before it looks
  * whether there is such a route.
  */
-const authRoutesOnly = createMiddleware(async (c, next) => {
-  const { method, url } = c.req.raw
-  return AUTH_ROUTES.includes(`${method} ${new URL(url).pathname}`)
-    ? next()
-    : errorAnswer("not-found")
-})
+const authRoutesOnly = ({ hasApple }: Accounts) => {
+  const routes = hasApple ? [...AUTH_ROUTES, ...APPLE_ROUTES] : AUTH_ROUTES
+  return createMiddleware(async (c, next) => {
+    const { method, url } = c.req.raw
+    return routes.includes(`${method} ${new URL(url).pathname}`)
+      ? next()
+      : errorAnswer("not-found")
+  })
+}
 
 /** Refuses a larger body, by the size it names or as soon as it runs over. */
 const noLargerThan = (maxSize: number) =>
@@ -57,6 +73,50 @@ function serverError(c: Context, failure: string) {
   const what = path.startsWith("/api/") ? path : "a page"
   console.error(`${method} ${what} failed: ${failure}`)
   return errorAnswer("server-error")
+}
+
+/**
+ * Apple sends the browser back with a form, from its own page. That is the one request from another origin that is
+ * answered, so this does nothing but ask the browser to come again, with a `GET`: it looks at no cookie, and anybody could
+ * send a browser to that address. Only then does Better Auth check the `state` against the browser's cookie, which a form
+ * from another page comes without.
+ *
+ * Takes along what is needed, and not the address that Apple adds the first time.
+ */
+async function backFromApple(c: Context) {
+  const form = new URLSearchParams(await c.req.text())
+  const query = new URLSearchParams()
+  for (const name of ["state", "code", "error"]) {
+    const value = form.get(name)
+    if (value) query.set(name, value)
+  }
+  return c.redirect(`${APPLE_RETURN}?${query}`, 303)
+}
+
+/** What goes wrong now and then without anything being broken. The rest is worth a line in the log. */
+const EXPECTED = [
+  "user_cancelled_authorize",
+  "state_mismatch",
+  "state_not_found",
+]
+
+/** The end of the way back from Apple is a page, whatever happened: there is a person in front of it. */
+async function endAtTheApp(c: Context, answer: Promise<Response>) {
+  const failed = (failure: string) => {
+    serverError(c, failure)
+    return c.redirect(`${APPLE_RETURNS[0]}&error=failed`)
+  }
+  try {
+    const { status, headers } = await answer
+    const place = headers.get("location")
+    if (!place) return failed(`Better Auth answered ${status}`)
+    const error = new URLSearchParams(place.split("?")[1]).get("error")
+    if (error !== null && !EXPECTED.includes(error))
+      serverError(c, /^[a-z_]{1,40}$/.test(error) ? error : "another error")
+    return answer
+  } catch (error) {
+    return failed(error instanceof Error ? error.name : "something else")
+  }
 }
 
 interface SignedIn {
@@ -98,7 +158,7 @@ function addAccountRoutes(app: Hono, accounts: Accounts) {
 
   app.all(
     "/api/auth/*",
-    authRoutesOnly,
+    authRoutesOnly(accounts),
     noLargerThan(MAX_AUTH_BYTES),
     async (c) => {
       const session = () =>
@@ -111,8 +171,15 @@ function addAccountRoutes(app: Hono, accounts: Accounts) {
         if (current && !isFor(c, current.user.id))
           return errorAnswer("not-signed-in")
       }
+      if (c.req.path === APPLE_RETURN)
+        return endAtTheApp(c, auth.handler(c.req.raw))
+      // Each kind of client has its own way. The other one's would leave it with nothing.
+      const isApp = wantsToken(c.req.raw.headers)
+      if (c.req.path === (isApp ? APPLE_START : APPLE_APP))
+        return errorAnswer("bad-request")
       const answer = await auth.handler(c.req.raw)
-      if (answer.status >= 500)
+      // It also sends browsers to a page that says so. None of these requests is a browser going somewhere.
+      if (answer.status >= 500 || answer.headers.has("location"))
         return serverError(c, `Better Auth answered ${answer.status}`)
       // Better Auth says so also when it could not delete the session, which then would go on.
       if (answer.ok && c.req.path === SIGN_OUT && (await session()))
@@ -167,7 +234,10 @@ export function createApp(
   app.get("/api/health", (c) => c.json({ ok: true }))
   app.get("/api/v1/config", (c) =>
     c.json({
-      signIn: { email: hasAccounts(c), apple: false },
+      signIn: {
+        email: hasAccounts(c),
+        apple: hasAccounts(c) && accounts!.hasApple,
+      },
     } satisfies Config)
   )
 
@@ -177,6 +247,9 @@ export function createApp(
   app.use("/api/auth/*", needsAccounts)
   app.use("/api/v1/goals/*", needsAccounts)
   if (accounts) {
+    // Before the check of the origin, and the only one that is.
+    if (accounts.hasApple)
+      app.post(APPLE_RETURN, noLargerThan(MAX_AUTH_BYTES), backFromApple)
     app.use("/api/*", byKindOfClient(accounts.site))
     addAccountRoutes(app, accounts)
   }

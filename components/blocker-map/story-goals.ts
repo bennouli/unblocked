@@ -1,5 +1,6 @@
 import { mocked } from "storybook/test"
 
+import * as addressBar from "@/lib/address-bar"
 import type { Entry } from "@/lib/goal-entry"
 import * as storage from "@/lib/goal-storage"
 import type { Account, Accounts, ChangeElsewhere } from "@/lib/goal-storage"
@@ -23,6 +24,16 @@ let onChange: (change: ChangeElsewhere) => void = () => {}
 
 const of = (account: string) => (data[account] ??= { entries: {} })
 
+/** The addresses that the page left for. */
+export const wentTo = () =>
+  mocked(addressBar.goTo).mock.calls.map(([address]) => address)
+
+/** The page that the story renders is the one that Apple sent the user back to. */
+export const seedBackFromApple = (
+  to: addressBar.AppleReturn["to"],
+  error: string | null = null
+) => void mocked(addressBar.takeAppleReturn).mockReturnValueOnce({ to, error })
+
 /** Starts a story with Ann signed in, no goals and the home screen. Runs before every story. */
 export function resetGoals() {
   resetServer()
@@ -36,6 +47,8 @@ export function resetGoals() {
   data = { [ANN.id]: { entries: {}, cursor: "0" } }
   old = {}
   goHome()
+  mocked(addressBar.goTo).mockReset()
+  mocked(addressBar.takeAppleReturn).mockReset().mockReturnValue(null)
 
   const mocks: { [Name in keyof typeof storage]: (typeof storage)[Name] } = {
     loadAccounts: () => structuredClone(accounts),

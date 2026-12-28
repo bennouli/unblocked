@@ -3,6 +3,9 @@ import { APIError, createAuthMiddleware, getIP } from "better-auth/api"
 import { bearer, emailOTP } from "better-auth/plugins"
 import * as z from "zod"
 
+import { APPLE_RETURNS } from "../shared/apple"
+import type { Apple } from "./apple"
+import { appleSignIn } from "./apple-sign-in"
 import { CODE_LIMITS } from "./code-limits"
 import { keyedHash } from "./keyed-hash"
 
@@ -24,11 +27,16 @@ export interface AuthSetup {
     networkAddress: string
   }): Promise<boolean>
   deleteAccount(account: { id: string; email: string }): Promise<void>
+  /** null: nobody can sign in with Apple. */
+  apple: Apple | null
   /** Keeps the Worker alive for work that goes on after the answer has left. */
   inBackground(work: Promise<unknown>): void
 }
 
-/** Sign-in with a six-digit code. A new address gets its account with its first sign-in. */
+/** How long somebody may take at Apple, in seconds. Better Auth's note of the `state` lasts as long. */
+const TIME_AT_APPLE = 10 * 60
+
+/** Sign-in with a six-digit code or with Apple. A new address gets its account with its first sign-in. */
 export function authOptions(setup: AuthSetup) {
   return {
     secret: setup.secret,
@@ -65,7 +73,11 @@ export function authOptions(setup: AuthSetup) {
     rateLimit: { enabled: true, storage: "database" },
     // The Worker answers and logs unexpected errors itself (worker/app.ts). An error's words can repeat an address or a
     // code, and Better Auth would log them.
-    onAPIError: { throw: true },
+    onAPIError: {
+      throw: true,
+      // Back from Apple without a `state` that says where to.
+      errorURL: APPLE_RETURNS[0],
+    },
     logger: { disabled: true },
     hooks: {
       // After Better Auth's own limit per network address, and before it makes a code. A new code replaces the last one
@@ -92,6 +104,10 @@ export function authOptions(setup: AuthSetup) {
       }),
     },
     advanced: {
+      // Written out, because the default is off where NODE_ENV says that these are tests.
+      disableOriginCheck: false,
+      // Binds a way to Apple and back to one browser. The default is half of what the note lasts.
+      cookies: { state: { attributes: { maxAge: TIME_AT_APPLE } } },
       // Set by Cloudflare. One connection can have all IPv6 addresses that share 48 bits, so those count as one.
       ipAddress: {
         ipAddressHeaders: ["cf-connecting-ip"],
@@ -118,6 +134,7 @@ export function authOptions(setup: AuthSetup) {
       // Sessions as tokens, for the iOS app; worker/clients.ts decides who gets one. Without `requireSignature` the bare
       // token would do as well, which is in the database and in answers that page scripts can read.
       bearer({ requireSignature: true }),
+      ...(setup.apple ? [appleSignIn(setup.apple, setup.secret)] : []),
     ],
   } satisfies BetterAuthOptions
 }

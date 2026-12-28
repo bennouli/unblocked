@@ -1,6 +1,7 @@
 # Backend and accounts
 
-Status: steps 1 to 4 of the order of work are built, the rest is design.
+Status: everything here is built, except the iOS app. Nothing has run on Cloudflare or against the real Apple yet:
+"What only Benno can do" has the steps, and "Not verified" what to look at then.
 
 ## Decided by Benno (2026-12-28)
 
@@ -10,7 +11,7 @@ Status: steps 1 to 4 of the order of work are built, the rest is design.
 - One Cloudflare Worker serves the static Next.js build and answers `/api` with Hono. Data is in D1.
 - An iOS app will use the same API.
 
-Everything below follows from that, but is Claude's proposal. Building the iOS app itself is left out.
+Everything below follows from that, but is Claude's proposal.
 
 ## Shape
 
@@ -45,8 +46,12 @@ Both are `false` where there are no accounts.
 | `GET /api/auth/get-session`                      |                                       | anyone: `{ "session": …, "user": … }`, or `null`   |
 | `POST /api/auth/sign-out`                        | `{}`                                  | anyone: ends the session                           |
 | `POST /api/auth/delete-user`                     | `{}`                                  | a session that began in the last 24 hours          |
+| `POST /api/auth/sign-in/apple`                   | see "Apple in an app"                 | apps only: starts a session, as a code does        |
+| `POST /api/auth/sign-in/social`                  | see "Apple on the web"                | browsers only: gives the address at Apple          |
+| `POST` and `GET /api/auth/callback/apple`        | what Apple sends                      | browsers on their way back from Apple              |
 
-No other route of Better Auth can be reached. Their bodies are at most 4 KB.
+No other route of Better Auth can be reached. Their bodies are at most 4 KB. Those for Apple are `not-found` where Apple
+isn't set up.
 
 - **Codes** have six digits, are valid for 5 minutes and void after 3 wrong guesses. A new one replaces the last. The
   answer is the same whether or not the address has an account.
@@ -73,7 +78,8 @@ No other route of Better Auth can be reached. Their bodies are at most 4 KB.
 - A request with `x-session: token` or `authorization` is a token client's, and its cookies count for nothing. So a
   script on the page can't trade its cookie for a token, and a cookie that Cloudflare set on an app does no harm. If the
   token is no good, a valid cookie beside it doesn't help.
-- From another origin, any request that may change something is refused, with or without cookies or a token.
+- From another origin, any request that may change something is refused, with or without cookies or a token. The one
+  exception is `POST /api/auth/callback/apple`, which changes nothing.
 - The `token` in the body of an answer is **not** the one to send. It isn't signed, and the server refuses it: scripts
   on the page can read it, and it is in the database.
 
@@ -91,28 +97,96 @@ The Worker's own errors are `{ "error": "<code>" }`: `bad-request` 400, `not-sig
 
 The routes under `/api/auth` also answer in Better Auth's words, `{ "code": "…", "message": "…" }`:
 
-| Status | `code`              | When                                                                    |
-| ------ | ------------------- | ----------------------------------------------------------------------- |
-| 400    | `INVALID_EMAIL`     | The address is none                                                     |
-| 400    | `VALIDATION_ERROR`  | A field of the body is missing or of the wrong kind                     |
-| 400    | `INVALID_OTP`       | The code is wrong, or there is none                                     |
-| 400    | `OTP_EXPIRED`       | The code is too old                                                     |
-| 403    | `TOO_MANY_ATTEMPTS` | Too many wrong guesses: ask for a new code                              |
-| 400    | `SESSION_EXPIRED`   | Deleting the account: the sign-in is older than 24 hours. Sign in again |
-| 401    | `UNAUTHORIZED`      | Deleting the account: not signed in                                     |
-| 429    | none                | Too many requests. `x-retry-after` may say for how many seconds         |
+| Status | `code`               | When                                                                    |
+| ------ | -------------------- | ----------------------------------------------------------------------- |
+| 400    | `INVALID_EMAIL`      | The address is none                                                     |
+| 400    | `VALIDATION_ERROR`   | A field of the body is missing or of the wrong kind                     |
+| 400    | `INVALID_OTP`        | The code is wrong, or there is none                                     |
+| 400    | `OTP_EXPIRED`        | The code is too old                                                     |
+| 403    | `TOO_MANY_ATTEMPTS`  | Too many wrong guesses: ask for a new code                              |
+| 400    | `SESSION_EXPIRED`    | Deleting the account: the sign-in is older than 24 hours. Sign in again |
+| 401    | `UNAUTHORIZED`       | Deleting the account: not signed in                                     |
+| 401    | `INVALID_TOKEN`      | Apple in an app: the identity token, nonce or code is no good           |
+| 403    | `EMAIL_NOT_VERIFIED` | Apple in an app: Apple gave no address, or hasn't checked it            |
+| 429    | none                 | Too many requests. `x-retry-after` may say for how many seconds         |
 
 ### Apple
 
-- **Apple on the web** is a redirect; Apple answers with a cross-site form post, which the origin check has to let through for that one route. Better Auth turns it into a redirect to itself, so its `SameSite=Lax` cookie is there when it's needed. **Apple on iOS** posts the identity token and nonce, with the app's bundle ID as audience.
-- Apple is optional configuration. Without its keys the server offers email codes only, and `GET /api/v1/config` says so, so clients can hide the button.
-- An Apple sign-in with a verified email that already has an account joins that account. Better Auth's defaults do this, and only when both sides have verified the address. "Hide My Email" gives another address and so another account.
+Optional. Without all five settings ("What only Benno can do") its routes are `not-found`, `GET /api/v1/config` says
+`"apple": false`, clients hide the button, and signing in by email is as ever. The code is `worker/apple.ts` (talking to
+Apple), `worker/apple-sign-in.ts` (a plugin of Better Auth) and `worker/apple-tokens.ts` (revoking). Better Auth's own
+Apple provider isn't used: it needs a client secret that somebody makes by hand twice a year, keeps the identity token and
+the name, takes a nonce that a stolen token shows, and leaves the app without a token to revoke.
+
+**Whose account.** An Apple account is known by Apple's id for it (`sub`), so a later change of the address changes nothing
+here. The first time, the address decides: if Apple says it has verified it, the account with that address is joined, or a
+new one made. Without a verified address there is no sign-in and no account, because it could be somebody else's. "Hide My
+Email" gives an address of its own, and so an account of its own, next to one that the same person has by email. The two
+can't be joined later. No name is asked for or stored.
+
+**What is stored:** Apple's id and, only for revoking, one refresh token for the web and one for the app, each the newest.
+They are encrypted with a key made from `BETTER_AUTH_SECRET` (XChaCha20-Poly1305), so the database alone doesn't give them
+away. With another secret they can't be read any more. The identity and access tokens are never stored.
+
+**The client secret** that Apple wants is a JWT. The Worker makes it from the key, for an hour, and keeps it in memory, so
+nobody has to renew anything.
+
+**Limits:** a network address can start or finish signing in with Apple 20 times in 10 minutes.
+
+#### Apple on the web
+
+1. The page asks for the address with `{ "provider": "apple", "callbackURL": "/?apple=sign-in" }`, or `/?apple=delete` when
+   somebody signs in again to delete the account. Nothing else is accepted, so nobody can choose where the way ends. The
+   answer is `{ "url": "…" }`, and a cookie that is bound to this way for 10 minutes.
+2. Apple sends the browser back with a form, from its own page. That `POST` comes without our cookies (`SameSite=Lax`) and
+   passes the check of the origin. It only answers with a redirect to the same path with `state`, `code` and `error` in the
+   query: it reads no cookie, asks nobody and stores nothing. Anybody could send a browser there with a `GET` anyway.
+3. The `GET` checks that the `state` is known, unused and this browser's, trades the code for the identity token, checks
+   that one (signature, issuer, audience, time, nonce), starts the session and leads to the `callbackURL`. If something
+   went wrong, `error` is in its query.
+4. The page takes that out of its address, asks who is signed in and goes on as after a code. It never shows `error`, only
+   texts of its own. The service worker leaves `/api` alone, so it isn't in the way.
+
+`/?apple=delete` only opens the question whether to delete the account. Anybody could send somebody to that address.
+
+#### Apple in an app
+
+1. Make a random `nonce` for each sign-in, 16 to 256 characters: 32 random bytes in hex are fine.
+2. Give Apple its hash: `request.nonce` = SHA-256 of the text's UTF-8 bytes, as 64 lower-case hex digits. Ask for the scope
+   `.email` only.
+3. Send, with `x-session: token` and without `Origin`:
+
+```jsonc
+// POST /api/auth/sign-in/apple
+{
+  "identityToken": "eyJ…", // credential.identityToken, as UTF-8 text
+  "authorizationCode": "c…", // credential.authorizationCode, as UTF-8 text
+  "nonce": "…", // the text itself, not the hash
+}
+```
+
+4. The answer is as for a code: `{ "token": "…", "user": { "id": "…", "email": "…" } }`, and the token to keep is in
+   `set-auth-token`.
+
+All three are required. The token shows only the hash, so whoever steals one can't send the nonce. The code works once and
+for 5 minutes, and only through it does the server get a token that it can revoke later. So a request can't be repeated:
+after no answer, 401 or 5xx the app starts again at Apple, with a new nonce.
 
 ### Deleting the account
 
 It deletes everything in one step and needs a sign-in from the last 24 hours; using the session doesn't count. The App
-Store requires it to be possible in the app, and requires Apple's tokens to be revoked with it
-(`worker/accounts.ts` has the place for that). That a code was sent stays counted for a day, without the address.
+Store requires it to be possible in the app, and requires Apple's tokens to be revoked with it. That a code was sent stays
+counted for a day, without the address.
+
+After the data is gone, and after the answer, the Worker revokes the tokens of the web and the app, each with its own client
+id. If Apple doesn't answer, or with 429 or 5xx, it tries twice more, after half a second and 3 seconds. Then it gives up:
+nothing is left that could be tried again later, and the log says so without saying for whom. The account is deleted all
+the same. The user then still finds the app in the settings of their Apple account and can remove it there. The same goes
+if the settings for Apple or `BETTER_AUTH_SECRET` were changed since. If the data can't be deleted, nothing is revoked.
+
+**Signing in again** for that can be done either way, with Apple or with a code, if the server has both. A client offers both
+and doesn't send a code unasked: at an address from "Hide My Email" a code only arrives if our sender is registered with
+Apple, and one can't tell from every such address that it is one.
 
 ## Goals
 
@@ -311,8 +385,11 @@ the refused change, so that this ends the same however often it is interrupted. 
   answer nothing changes, and the app says that the user is still signed in. If some changes aren't sent, it tries that
   first and then warns with their number. After the server's answer the goals are removed. A page that is closed in
   between finishes signing out when it opens the next time.
-- **Deleting the account** asks first, and then for a new code if the sign-in is older than 24 hours. If the code turns
-  out to belong to another account, because this one was deleted elsewhere, nothing is deleted.
+- **Deleting the account** asks first, and then for a new sign-in if the last is older than 24 hours: a code, or Apple
+  where there is that. If it turns out to belong to another account, because this one was deleted elsewhere or another
+  Apple account was chosen, nothing is deleted. After Apple the page is a new one, so it asks once more.
+- **Back from Apple** the page shows nothing until it knows who is signed in. Then everything above holds as after a code.
+  Without that, it is at signing in, or where it was, and says why.
 
 ### Goals from before accounts
 
@@ -323,7 +400,48 @@ alone.
 
 ## iOS
 
-`docs/openapi.json` is generated from the same schemas the server checks with, so that the Swift client can be generated from it. CI fails when it is out of date. API changes within `/api/v1` only ever add.
+What an app needs beyond the rules above. `docs/openapi.json` has every request and answer. It is generated from the schemas
+that the server checks with (`pnpm openapi`), a unit test fails when it is out of date, and the server tests hold every
+answer of the Worker to it. Changes within `/api/v1` only ever add: ignore fields you don't know, and treat an unknown error
+code by its status and an unknown reason by its `retry`.
+
+**Every request** has `x-session: token`, also those before signing in, and once there is a token
+`authorization: Bearer <token>`. Send no `Origin`, and let `URLSession` keep no cookies.
+
+**Signing in.** Ask `GET /api/v1/config` which ways there are. By email: send the address, then the code. With Apple: see
+"Apple in an app". The app needs the capability "Sign in with Apple". The App Store wants a way like Apple's next to
+sign-ins of other companies; an email code isn't one, but offer both.
+
+**The token.** Take `set-auth-token` from **every** answer that has it, not only from signing in. Keep it in the Keychain as
+`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, so that a sync in the background can read it and no backup takes it to
+another device. The Keychain outlives the app: after a new install, drop what is there. Keep `user.id` next to it and send it
+as `x-account` with goals and with deleting.
+
+**401 `not-signed-in`:** the session is over. Drop the token, keep every goal and change, and ask to sign in again. The same
+`user.id` goes on; another one must never see or send them.
+
+**Apple's side.** If `getCredentialState` says `.revoked`, the user has removed the app in their Apple account. The session
+here still holds; sign out then. Signing out needs an answer from the server, or the session goes on without the app.
+
+**Syncing.** The rules are "`GET /api/v1/goals`", "`POST /api/v1/goals/sync`" and "On the device". In short:
+
+1. Save a goal together with what is unsent of it, in one write: the `base`, and the change on its way with its `id`.
+2. Send first: at most 50 changes and 2 MiB a request (`shared/limits.ts` has all limits). Save the change before sending.
+   Without an answer send the same one again, with the same `id`.
+3. Then read from the cursor until `more` is false. Skip goals that have something unsent. Save the cursor after the goals.
+4. `410`: read from the start, and at the end drop the goals that didn't come and have nothing unsent.
+5. After a failure wait 5 seconds, then twice as long each time, up to 5 minutes. Don't repeat a 400 or 413 as it is.
+
+An app doesn't have to merge: the server does. It has to if two processes of it edit the same goal, such as a widget, or if it
+wants to show the result before the answer. Then `shared/merge.vectors.json` has the cases: `base`, `stored` and `sent`, with
+`goal` or `refused` for what has to come out.
+
+**Goals:** ids in lower case, times in whole milliseconds since 1970, and no key for `w` when there is none (not `null`), but
+`null` for `doing`, `base` and `goal`, which are required. Swift's `JSONEncoder` leaves those out by itself, so write them out.
+
+**Deleting the account** has to be in the app. `POST /api/auth/delete-user` with `{}` and `x-account`. On 400
+`SESSION_EXPIRED` let them sign in again, with Apple or a code, compare the new `user.id` with the one before, and only then
+send it again. After 200 remove the token, the goals and the cursor. The server revokes Apple's tokens; the app does nothing.
 
 ## Tests
 
@@ -331,7 +449,10 @@ alone.
 - **Server:** the Hono app with a real local D1 inside the Workers runtime, as in gruv.app. A layer of its own.
 - **Integration:** stories, with the network (`story-server.ts`) and the device storage (`story-goals.ts`) mocked.
 - **e2e:** the exported app served by `wrangler dev` with a local D1, nothing mocked. This is also the only test of `_headers` and the service worker as deployed. A test reads its sign-in code from the local Worker's terminal output (`e2e/api.ts`), the only place a code goes there, so no test-only route exists that could be deployed by mistake.
-- Apple can't be tested end to end locally, because it accepts no localhost addresses. Server tests replace the check of Apple's token; the real thing is a manual check after the first deploy.
+- **Apple** can't be tested end to end locally, because it accepts no localhost addresses. In the server tests
+  (`worker/test/apple.ts`) something else answers at the network: it signs identity tokens with a key made for the run, and
+  checks our client secret, so everything on our side is the real thing. `e2e/apple.spec.ts` sends the form from another
+  origin in a real browser and comes back cancelled. The rest is a manual check after the first deploy.
 
 ## Order of work
 
@@ -355,4 +476,43 @@ Until 1 to 4 are done, a deployed Worker answers `unavailable` for accounts, and
 4. Set the secret, at least 32 random characters: `openssl rand -base64 48 | pnpm wrangler secret put BETTER_AUTH_SECRET`.
    Another secret later signs everybody out.
 5. Before every deploy: `pnpm wrangler d1 migrations apply DB --remote`, `pnpm build`, then `pnpm wrangler deploy`.
-6. For Apple: a developer account with an App ID, a Services ID and a key.
+6. For Apple, optional: below.
+
+### Apple
+
+In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources), with a paid developer account. Do
+1 to 5 above first. The menus are as Apple's help describes them; Claude hasn't seen them.
+
+1. **App ID:** Identifiers, +, App IDs, App. An explicit bundle ID, such as `com.example.unblocked`. Tick "Sign in with
+   Apple" as a primary App ID. It goes into `APPLE_APP_ID`. Also needed if there is no app yet: the web's ID hangs on it.
+2. **Services ID:** Identifiers, +, Services IDs. An identifier of its own, such as `com.example.unblocked.web`. Its
+   description is what people read at Apple when they sign in on the web. It goes into `APPLE_SERVICES_ID`.
+3. **Domain and return URL:** open the Services ID, tick "Sign in with Apple", Configure. Primary App ID: the one from 1.
+   Domain: that of `APP_ORIGIN` without `https://`. Return URL: `APP_ORIGIN` followed by `/api/auth/callback/apple`,
+   exactly. Then Continue and Save.
+4. **Key:** Keys, +, tick "Sign in with Apple", Configure, the App ID from 1, Register. Download `AuthKey_….p8`: that works
+   only once. The Key ID goes into `APPLE_KEY_ID`.
+5. **Team ID:** under Membership details. It goes into `APPLE_TEAM_ID`.
+6. Put these four into `vars` in `wrangler.jsonc`. They are no secrets.
+7. The key is one: `pnpm wrangler secret put APPLE_PRIVATE_KEY < AuthKey_….p8`. Keep the file somewhere safe, outside the
+   repo.
+8. **Mail to hidden addresses:** Services, Sign in with Apple for Email Communication, Configure. Add the domain and the
+   address of `MAIL_FROM`. The domain needs an SPF record that covers Cloudflare's mail service. Without this, codes to
+   addresses from "Hide My Email" don't arrive, and those people can sign in only with Apple.
+9. Deploy as in 5 above; the migration `0004` has to be applied. `https://<domain>/api/v1/config` must say `"apple": true`.
+   If it doesn't, one of the five values is missing or has the wrong form. It says so also with a key that is broken or
+   isn't the one of that Key ID: only signing in shows that, and the log then has `AppleError` or `invalid_client`.
+
+A new key later: put the new one in place (4, 6 and 7), deploy, and only then revoke the old one. Nobody is signed out.
+
+### Not verified
+
+Only a real Apple account and a deployed Worker can show these. Try each once after the first deploy:
+
+- Signing in on the web, the first time and again, in Safari too. If it always fails, the log has the reason. With
+  `unable_to_get_user_info`, look first at the nonce: Apple documents that it puts it into the token as it was sent.
+- Cancelling at Apple, with "Hide My Email" and without. A code sent to a hidden address arrives.
+- Deleting an account: the app is gone from the settings of the Apple account. Apple's docs don't say whether revoking the
+  newest token of a client also ends the older ones; the Worker keeps only the newest.
+- That Apple accepts the client secret and the key as they are, and answers the Worker within 8 seconds.
+- The way through the app, when there is one.

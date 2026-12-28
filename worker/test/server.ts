@@ -3,6 +3,7 @@ import { vi } from "vitest"
 
 import type { Change, SyncResponse } from "../../shared/protocol"
 import { createApp } from "../app"
+import { checkAnswer } from "./contract"
 import { terminal } from "./terminal"
 
 /** Where the tests' Worker is deployed: APP_ORIGIN in vitest.server.config.mts. */
@@ -102,6 +103,7 @@ function createClient(
     const answer = await app.fetch(
       new Request(origin + path, { method, headers, body })
     )
+    await checkAnswer({ method, path, headers, body }, answer)
 
     if (kind === "browser")
       for (const cookie of answer.headers.getSetCookie()) {

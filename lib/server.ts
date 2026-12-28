@@ -1,3 +1,4 @@
+import type { AppleReturnAddress } from "@/shared/apple"
 import type { Change } from "@/shared/protocol"
 
 import {
@@ -7,6 +8,7 @@ import {
   readPage,
   readUser,
 } from "./answers"
+import type { AppleReturn } from "./address-bar"
 import type { Account } from "./goal-storage"
 import type { NotSynced, Reply, SyncServer } from "./sync-run"
 
@@ -53,15 +55,18 @@ const post = (path: string, body: unknown, headers?: Record<string, string>) =>
 
 // ---- signing in and out
 
+type TooMany = "too-many" | "too-many-codes"
+
 /** Why something about the account didn't work. The texts are in components/blocker-map/texts.ts. */
 export type Problem =
   | { why: "no-answer" | "failed" | "unavailable" }
   | { why: "not-an-address" | "wrong-code" | "expired-code" | "used-up-code" }
-  | { why: "too-many"; seconds?: number }
+  /** Codes have limits of their own. "too-many": anything else, such as starting at Apple. */
+  | { why: TooMany; seconds?: number }
   /** For deleting the account: the sign-in is older than 24 hours, or over. */
   | { why: "sign-in-too-old" | "not-signed-in" }
 
-const PROBLEMS: Record<string, Exclude<Problem["why"], "too-many">> = {
+const PROBLEMS: Record<string, Exclude<Problem["why"], TooMany>> = {
   INVALID_EMAIL: "not-an-address",
   INVALID_OTP: "wrong-code",
   OTP_EXPIRED: "expired-code",
@@ -72,18 +77,21 @@ const PROBLEMS: Record<string, Exclude<Problem["why"], "too-many">> = {
   unavailable: "unavailable",
 }
 
-function problemOf(answer: Answer | null): Problem | null {
+function problemOf(
+  answer: Answer | null,
+  tooMany: TooMany = "too-many"
+): Problem | null {
   if (!answer) return { why: "no-answer" }
   const { status, body, retryAfter } = answer
   if (status === 200) return null
-  if (status === 429) return { why: "too-many", seconds: retryAfter }
+  if (status === 429) return { why: tooMany, seconds: retryAfter }
   return { why: PROBLEMS[readErrorCode(body) ?? ""] ?? "failed" }
 }
 
-/** Whether one can sign in here by email. null: no answer. */
-export async function canSignIn(): Promise<boolean | null> {
+/** How one can sign in here. null: no answer. */
+export async function waysToSignIn() {
   const answer = await ask("/api/v1/config")
-  return readConfig(answer?.body)?.signIn.email ?? null
+  return readConfig(answer?.body)?.signIn ?? null
 }
 
 /** Has a code sent. The answer is the same whether or not the address has an account. */
@@ -92,21 +100,49 @@ export const askForCode = async (email: string) =>
     await post("/api/auth/email-otp/send-verification-otp", {
       email,
       type: "sign-in",
-    })
+    }),
+    "too-many-codes"
   )
 
+type SignedIn = { ok: true; user: Account } | { ok: false; problem: Problem }
+
 /** Signs in, to a new account if the address has none. */
-export async function enterCode(
-  email: string,
-  otp: string
-): Promise<{ ok: true; user: Account } | { ok: false; problem: Problem }> {
+export async function enterCode(email: string, otp: string): Promise<SignedIn> {
   const answer = await post("/api/auth/sign-in/email-otp", { email, otp })
-  const problem = problemOf(answer)
+  const problem = problemOf(answer, "too-many-codes")
   if (problem) return { ok: false, problem }
   const user = readUser(answer?.body)
   return user
     ? { ok: true, user }
     : { ok: false, problem: { why: "no-answer" } }
+}
+
+/** The address of the page at Apple where the user can sign in. The browser comes back to this one. */
+export async function startWithApple(
+  to: AppleReturn["to"]
+): Promise<{ ok: true; address: string } | { ok: false; problem: Problem }> {
+  const callbackURL: AppleReturnAddress = `/?apple=${to}`
+  const answer = await post("/api/auth/sign-in/social", {
+    provider: "apple",
+    callbackURL,
+  })
+  const problem = problemOf(answer)
+  if (problem) return { ok: false, problem }
+  const { url } = (answer?.body ?? {}) as { url?: unknown }
+  return typeof url === "string" && url.startsWith("https://appleid.apple.com/")
+    ? { ok: true, address: url }
+    : { ok: false, problem: { why: "no-answer" } }
+}
+
+/** Who is signed in, which the page doesn't know when it is just back from Apple. */
+export async function whoIsSignedIn(): Promise<SignedIn> {
+  const answer = await ask("/api/auth/get-session")
+  const problem = problemOf(answer)
+  if (problem) return { ok: false, problem }
+  const user = readUser(answer?.body)
+  if (user) return { ok: true, user }
+  const why = answer?.body === null ? "not-signed-in" : "no-answer"
+  return { ok: false, problem: { why } }
 }
 
 export const endSession = async () =>

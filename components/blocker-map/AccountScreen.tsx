@@ -4,8 +4,9 @@ import { Button } from "@/components/ui/button"
 import { removeAccount, removeAccountWithCode, signOut } from "@/lib/account"
 import { forgetParked, openSignIn, unsentOf } from "@/lib/goal-store"
 import type { Account, CurrentAccount } from "@/lib/goal-storage"
-import { askForCode, type Problem } from "@/lib/server"
+import { askForCode, waysToSignIn } from "@/lib/server"
 
+import { AppleButton } from "./AppleButton"
 import { CodeForm } from "./CodeForm"
 import { List, ListRow, Row, Subtitle, Text, Title } from "./parts"
 import { goalCount } from "./texts"
@@ -13,19 +14,22 @@ import { useFocusOnChange } from "./useFocusOnChange"
 import { useRequest } from "./useRequest"
 
 type Step =
-  | { at: "overview" | "delete" | "code" }
+  | { at: "overview" | "delete" | "again" | "code" }
   | { at: "sign out"; unsent: number }
   | { at: "remove"; who: Account; unsent: number }
 
 export function AccountScreen({
   account,
   parked,
+  start = "overview",
 }: {
   account: CurrentAccount
   /** Others who have goals on this device. */
   parked: Account[]
+  /** Where to begin. "delete": they are back from Apple, where they signed in again for that. */
+  start?: "overview" | "delete"
 }) {
-  const [step, setStep] = useState<Step>({ at: "overview" })
+  const [step, setStep] = useState<Step>({ at: start })
   const { isBusy, problem, setProblem, run } = useRequest()
   useFocusOnChange(step)
 
@@ -40,17 +44,26 @@ export function AccountScreen({
         if (result) go({ at: "sign out", unsent: result.unsent })
       }
     )
-  /** For a sign-in from more than a day ago the server wants a new code first. */
+  /**
+   * For a sign-in from more than a day ago the server wants a new one first. The user chooses how if there is a choice: a
+   * code may not reach an address that Apple made up for them.
+   */
   const remove = () =>
-    run<{ needsCode: true }>(
-      async (): Promise<Problem | { needsCode: true } | null> => {
+    run<{ next: "again" | "code" }>(
+      async () => {
         const problem = await removeAccount(account)
         if (problem?.why !== "sign-in-too-old") return problem
-        return (await askForCode(account.email)) ?? { needsCode: true }
+        if ((await waysToSignIn())?.apple) return { next: "again" }
+        return (await askForCode(account.email)) ?? { next: "code" }
       },
       (result) => {
-        if (result) go({ at: "code" })
+        if (result) go({ at: result.next })
       }
+    )
+  const sendCode = () =>
+    run(
+      () => askForCode(account.email),
+      () => go({ at: "code" })
     )
   const back = () => go({ at: "overview" })
   const whatWentWrong = <Text role="alert">{problem}</Text>
@@ -93,6 +106,27 @@ export function AccountScreen({
             <Button onClick={back}>Keep my account</Button>
             <Button variant="destructive" onClick={remove}>
               {isBusy ? "Deleting…" : "Delete everything"}
+            </Button>
+          </Row>
+          {whatWentWrong}
+        </>
+      )
+
+    if (step.at === "again")
+      return (
+        <>
+          <Title>Is it you?</Title>
+          <Text>
+            You signed in a while ago. Sign in again, and then you can delete
+            your account.
+          </Text>
+          <AppleButton to="delete" />
+          <Row>
+            <Button variant="outline" onClick={sendCode}>
+              {isBusy ? "Sending…" : "Send me a code"}
+            </Button>
+            <Button variant="link" onClick={back}>
+              Keep my account
             </Button>
           </Row>
           {whatWentWrong}

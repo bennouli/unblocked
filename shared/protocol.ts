@@ -1,6 +1,6 @@
-// What travels between the clients and the server for goals: docs/backend.md, "Goals". The server checks requests with
-// these schemas and docs/openapi.json will be generated from them, so they stay expressible as JSON Schema. The rules
-// that aren't are in goal.ts; readGoal and readSyncRequest check both, so read what comes from outside with those.
+// What travels between the clients and the server: docs/backend.md. The server checks requests with these schemas and
+// docs/openapi.json is generated from them (openapi.ts), so they stay expressible as JSON Schema. The rules for goals that
+// aren't are in goal.ts; readGoal and readSyncRequest check both, so read what comes from outside with those.
 //
 // Requests are strict: a field the server doesn't know would be lost without a word. Answers are not, because the API
 // may add to them, and old apps have to go on reading them.
@@ -8,6 +8,7 @@
 import { z } from "zod"
 
 import type { Goal } from "../lib/graph"
+import { APPLE_RETURNS } from "./apple"
 import { goalProblem, ID_PATTERN, isWellFormed } from "./goal"
 import {
   MAX_CHANGES,
@@ -283,6 +284,102 @@ export const configSchema = z
   })
   .meta({ id: "Config" })
 export type Config = z.infer<typeof configSchema>
+
+// ---- signing in, under /api/auth. Better Auth answers these; the schemas say what a client may count on.
+
+/** `POST /api/auth/email-otp/send-verification-otp` */
+export const sendCodeSchema = z
+  .object({ email: z.email().max(254), type: z.literal("sign-in") })
+  .meta({ id: "SendCode" })
+
+/** `POST /api/auth/sign-in/email-otp` */
+export const enterCodeSchema = z
+  .object({
+    email: z.email().max(254),
+    otp: z.string().meta({
+      description: "The six digits from the mail",
+      examples: ["123456"],
+    }),
+  })
+  .meta({ id: "EnterCode" })
+
+/** `POST /api/auth/sign-in/apple`: what the iOS app got from Apple. */
+export const appleSignInSchema = z
+  .strictObject({
+    identityToken: z.string().min(1).meta({
+      description: "`ASAuthorizationAppleIDCredential.identityToken`, as text",
+    }),
+    authorizationCode: z.string().min(1).max(1024).meta({
+      description:
+        "`ASAuthorizationAppleIDCredential.authorizationCode`, as text. Works once, for 5 minutes.",
+    }),
+    nonce: z.string().min(16).max(256).meta({
+      description:
+        "The random text that the app made for this sign-in. Apple was given its SHA-256 in lower-case hex, not the text.",
+    }),
+  })
+  .meta({ id: "AppleSignIn" })
+
+/** `POST /api/auth/sign-in/social`: a browser is about to go to Apple. */
+export const appleStartSchema = z
+  .strictObject({
+    provider: z.literal("apple"),
+    callbackURL: z.enum(APPLE_RETURNS),
+  })
+  .meta({ id: "AppleStart" })
+
+/** Its answer. */
+export const appleStartedSchema = z
+  .looseObject({
+    url: z.url().meta({ description: "Apple's page, where to go now" }),
+  })
+  .meta({ id: "AppleStarted" })
+
+const userSchema = z
+  .looseObject({
+    id: z.string().meta({ description: "What `x-account` names" }),
+    email: z.string(),
+  })
+  .meta({ id: "User" })
+
+/** The answer to signing in. */
+export const signedInSchema = z
+  .looseObject({
+    user: userSchema,
+    token: z.string().meta({
+      description:
+        "Not the one to send: that is in the header `set-auth-token`.",
+    }),
+  })
+  .meta({ id: "SignedIn" })
+
+/** `GET /api/auth/get-session` */
+export const sessionSchema = z
+  .looseObject({
+    user: userSchema,
+    session: z.looseObject({
+      createdAt: z.string().meta({
+        description:
+          "When they signed in (ISO 8601). Deleting the account is possible for 24 hours from then.",
+      }),
+      expiresAt: z.string(),
+    }),
+  })
+  .nullable()
+  .meta({ id: "Session" })
+
+/** Better Auth's word for done. */
+export const successSchema = z
+  .looseObject({ success: z.literal(true) })
+  .meta({ id: "Success" })
+
+/** Errors in Better Auth's words. `code` is missing with status 429. */
+export const authErrorSchema = z
+  .looseObject({
+    code: z.string().optional(),
+    message: z.string().optional(),
+  })
+  .meta({ id: "AuthError" })
 
 // ---- errors
 

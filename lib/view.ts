@@ -5,7 +5,7 @@ import { liveSteps, stepState, type Goal } from "./graph"
 
 export type View = {
   /** a screen that isn't about goals */
-  page: "account" | "sign-in" | null
+  page: "account" | "delete" | "sign-in" | null
   /** open goal */
   cur: string | null
   /** step being asked about */

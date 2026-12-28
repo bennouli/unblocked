@@ -7,6 +7,9 @@ import { ERROR_STATUS, type ErrorCode } from "@/shared/protocol"
 /** The code that every mail has. */
 export const CODE = "123456"
 
+/** Where a user signs in with Apple. */
+export const APPLE_PAGE = "https://appleid.apple.com/auth/authorize"
+
 type Said = { status: number; body: unknown; headers?: Record<string, string> }
 
 let accounts = new Map<string, TestAccount>()
@@ -40,6 +43,10 @@ export function serverSays(
   said[path] = { status, body, headers }
 }
 
+/** The server also has signing in with Apple. */
+export const seedApple = () =>
+  serverSays("/api/v1/config", 200, { signIn: { email: true, apple: true } })
+
 const error = (code: ErrorCode): Said => ({
   status: ERROR_STATUS[code],
   body: { error: code },
@@ -55,6 +62,10 @@ const ROUTES: Record<string, (body: never, url: URL) => Said> = {
     session = id
     return ok({ user: { id, email: body.email } })
   },
+  "/api/auth/sign-in/social": (body: { callbackURL: string }) =>
+    ok({ url: `${APPLE_PAGE}?for=${body.callbackURL}`, redirect: false }),
+  "/api/auth/get-session": () =>
+    ok(session && { user: { id: session, email: `${session}@mail.example` } }),
   "/api/auth/sign-out": () => {
     session = null
     return ok({ success: true })

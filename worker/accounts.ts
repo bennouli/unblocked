@@ -1,6 +1,8 @@
 import { betterAuth } from "better-auth"
 import { waitUntil } from "cloudflare:workers"
 
+import { appleConfigOf, createApple } from "./apple"
+import { appleTokensOf, revokeTokens } from "./apple-tokens"
 import { authOptions } from "./auth-options"
 import { noteCodeRequest } from "./codes"
 import { deleteAccount } from "./delete-account"
@@ -19,6 +21,9 @@ export function createAccounts(env: Partial<Cloudflare.Env>) {
   const site = siteOf(env)
   if (!secret || !database || !limit || !site) return null
 
+  const appleConfig = appleConfigOf(env)
+  const apple = appleConfig && createApple(appleConfig)
+
   const auth = betterAuth(
     authOptions({
       secret,
@@ -35,11 +40,15 @@ export function createAccounts(env: Partial<Cloudflare.Env>) {
         return noteCodeRequest(database, { email, network }, Date.now())
       },
       deleteAccount: async (account) => {
-        // Step 5, Apple: revoke its token here, while the `account` row that has it is still there.
+        const tokens = await appleTokensOf(database, account.id)
         await deleteAccount(database, account)
+        // Only now, and without waiting: whatever Apple does, the account goes. And one that couldn't be deleted keeps its
+        // way to sign in.
+        waitUntil(revokeTokens(apple, secret, tokens))
       },
+      apple,
       inBackground: waitUntil,
     })
   )
-  return { auth, database, limit, site }
+  return { auth, database, limit, site, hasApple: apple !== null }
 }

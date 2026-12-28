@@ -12,6 +12,8 @@ import { resetGoals } from "../components/blocker-map/story-goals"
 
 // No story reads or writes localStorage, and none asks a server. story-goals.ts and story-server.ts stand in for them.
 sb.mock("../lib/goal-storage.ts")
+// None leaves its page either.
+sb.mock("../lib/address-bar.ts")
 
 export default definePreview({
   addons: [addonDocs(), addonA11y()],

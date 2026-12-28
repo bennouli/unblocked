@@ -9,6 +9,7 @@ const config = {
   plugins: ["@stryker-mutator/vitest-runner"],
   vitest: { configFile: "vitest.unit.config.mts" },
   mutate: [
+    "lib/address-bar.ts",
     "lib/answers.ts",
     "lib/device.ts",
     "lib/goal-entry.ts",
@@ -21,9 +22,11 @@ const config = {
     "lib/sync-run.ts",
     "lib/sync-schedule.ts",
     "lib/view.ts",
+    "shared/apple.ts",
     "shared/goal.ts",
     "shared/limits.ts",
     "shared/merge.ts",
+    "shared/openapi.ts",
     "shared/protocol.ts",
   ],
   // Not needed to run the unit tests, so not copied.

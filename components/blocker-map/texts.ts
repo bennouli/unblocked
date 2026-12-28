@@ -18,10 +18,14 @@ export function problemText(problem: Problem) {
       return "That code has run out. Get a new one."
     case "used-up-code":
       return "Too many wrong tries for this code. Get a new one."
-    case "too-many": {
+    case "too-many":
+    case "too-many-codes": {
+      const what = problem.why === "too-many-codes" ? "a lot of codes" : "a lot"
       const minutes = Math.ceil((problem.seconds ?? 0) / 60)
-      if (!minutes) return "Too many tries. Take a break and try again later."
-      return `Too many tries. Try again in ${minutes === 1 ? "a minute" : `${minutes} minutes`}.`
+      const next = !minutes
+        ? "Take a break and go on later."
+        : `You can go on in ${minutes === 1 ? "a minute" : `${minutes} minutes`}.`
+      return `That was ${what} in a short time. ${next}`
     }
     case "sign-in-too-old":
     case "not-signed-in":

@@ -1,12 +1,18 @@
-import { expect } from "storybook/test"
+import { expect, waitFor, type within } from "storybook/test"
 
 import preview from "@/.storybook/preview"
 
 import { AccountScreen } from "./AccountScreen"
 import { readyGoal } from "./fixtures"
 import { inPage } from "./page-decorator"
-import { ANN, seedParked } from "./story-goals"
-import { CODE, serverSays, setOnline } from "./story-server"
+import { ANN, seedParked, wentTo } from "./story-goals"
+import {
+  APPLE_PAGE,
+  CODE,
+  seedApple,
+  serverSays,
+  setOnline,
+} from "./story-server"
 
 const BEN = { id: "ben", email: "ben@mail.example" }
 const DELETE = "/api/auth/delete-user"
@@ -144,7 +150,7 @@ export const DeleteCodeNotSent = meta.story({
     )
     await expect(
       await canvas.findByText(
-        "Too many tries. Take a break and try again later."
+        "That was a lot of codes in a short time. Take a break and go on later."
       )
     ).toHaveRole("alert")
     await expect(canvas.queryByLabelText("Six-digit code")).toBeNull()
@@ -162,5 +168,56 @@ export const RemoveGoalsOfOthers = meta.story({
         "1 goal of ben@mail.example has changes that are only here. Removing them can't be undone."
       )
     ).toBeInTheDocument()
+  },
+})
+
+/** More than a day after signing in, where one can sign in with Apple: a code may not reach a hidden address. */
+async function signInAgain({
+  canvas,
+  userEvent,
+}: {
+  canvas: ReturnType<typeof within>
+  userEvent: { click: (button: HTMLElement) => Promise<void> }
+}) {
+  await userEvent.click(canvas.getByRole("button", { name: "Delete account" }))
+  await userEvent.click(
+    canvas.getByRole("button", { name: "Delete everything" })
+  )
+  await expect(
+    await canvas.findByRole("heading", { name: "Is it you?" })
+  ).toHaveFocus()
+}
+
+const seedOldSignIn = () => {
+  seedApple()
+  serverSays(DELETE, 400, { code: "SESSION_EXPIRED" })
+}
+
+export const DeleteWithApple = meta.story({
+  beforeEach: seedOldSignIn,
+  play: async ({ canvas, userEvent }) => {
+    await signInAgain({ canvas, userEvent })
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Continue with Apple" })
+    )
+    await waitFor(() =>
+      expect(wentTo()).toEqual([`${APPLE_PAGE}?for=/?apple=delete`])
+    )
+  },
+})
+
+export const DeleteWithACodeInstead = meta.story({
+  beforeEach: seedOldSignIn,
+  play: async ({ canvas, userEvent }) => {
+    await signInAgain({ canvas, userEvent })
+    const send = canvas.getByRole("button", { name: "Send me a code" })
+    setOnline(false)
+    await userEvent.click(send)
+    await expect(
+      await canvas.findByText("No connection. Try again when you're online.")
+    ).toHaveRole("alert")
+    setOnline(true)
+    await userEvent.click(send)
+    await expect(await canvas.findByLabelText("Six-digit code")).toHaveFocus()
   },
 })

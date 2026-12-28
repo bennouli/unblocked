@@ -10,7 +10,7 @@ import type { Site } from "./site"
 const TOKEN = "set-auth-token"
 
 /** A client that sends a token, or `x-session: token` to get one. */
-const wantsToken = (headers: Headers) =>
+export const wantsToken = (headers: Headers) =>
   headers.has("authorization") || headers.get("x-session") === "token"
 
 const READS = ["GET", "HEAD", "OPTIONS"]

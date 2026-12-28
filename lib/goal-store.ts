@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react"
 
 import { sameGoal, tidyGoal } from "@/shared/goal"
 
+import { takeAppleReturn, type AppleReturn } from "./address-bar"
 import { createDevice } from "./device"
 import * as storage from "./goal-storage"
 import type { Account, CurrentAccount } from "./goal-storage"
@@ -15,7 +16,7 @@ import {
   type Goal,
 } from "./graph"
 import * as server from "./server"
-import { statusText } from "./status"
+import { appleText, statusText } from "./status"
 import { runSync } from "./sync-run"
 import { createSchedule } from "./sync-schedule"
 import { HOME, stayInPlace, type View } from "./view"
@@ -148,11 +149,17 @@ function begin() {
     set({ loaded: true })
     void syncNow()
   }
-  const { current } = device.accounts()
-  if (!current?.leaving) return ready()
-  // The page was closed while they signed out.
-  set({ status: "Signing out…" })
-  void leave(current).then(ready)
+  const finishLeaving = () => {
+    const { current } = device.accounts()
+    if (!current?.leaving) return ready()
+    // The page was closed while they signed out.
+    set({ status: "Signing out…" })
+    void leave(current).then(ready)
+  }
+  const back = takeAppleReturn()
+  if (!back) return finishLeaving()
+  set({ status: "Signing in…" })
+  void comeBack(back).then(finishLeaving)
 }
 
 export function subscribe(listener: () => void) {
@@ -214,9 +221,29 @@ export const useGoalStore = () =>
 /** Somebody signed in. What was here of anybody else stays (lib/device.ts). */
 export function enter(account: Account) {
   device.signIn(account)
-  if (state.account?.id === account.id) setView({ page: null })
+  if (state.account?.id === account.id) setView({ page: null, note: "" })
   follow()
   void syncNow()
+}
+
+/** The user is back from Apple, on a page that has just been loaded. The session is in a cookie, if it worked. */
+async function comeBack({ to, error }: AppleReturn) {
+  const answer = error === null ? await server.whoIsSignedIn() : null
+  const { current } = device.accounts()
+  if (!answer?.ok) {
+    const isIn = current && !current.ended
+    // They have signed in in another tab meanwhile, so nothing is wrong.
+    if (isIn && to === "sign-in") return
+    return setView({
+      page: isIn ? "delete" : "sign-in",
+      note: appleText(to, error ?? answer!.problem.why),
+    })
+  }
+  enter(answer.user)
+  if (to !== "delete") return
+  // They can delete it now, but they still have to say so: anybody could have sent them to this address.
+  if (current?.id === answer.user.id) setView({ page: "delete" })
+  else setView({ note: "This is another account. Nothing was deleted." })
 }
 
 /** Tells the server that the session is over, and only when it is, removes the goals from the device. */

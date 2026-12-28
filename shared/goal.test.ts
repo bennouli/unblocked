@@ -308,6 +308,7 @@ describe("what the app saves", () => {
   beforeEach(() => {
     vi.stubGlobal("window", { scrollTo: () => {}, addEventListener() {} })
     vi.stubGlobal("document", { addEventListener() {} })
+    vi.stubGlobal("location", { search: "" })
     vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")))
     const leave = store.subscribe(() => {})
     return () => {

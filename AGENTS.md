@@ -15,7 +15,8 @@ A blocker map for one goal at a time. See `README.md` for commands and where thi
 - `zod` stays out of the web app. From `shared/protocol.ts` the app imports only types; it reads answers with `lib/answers.ts`.
 - Render times from the store's `now`, not `Date.now()`. The page is prerendered, so reading the clock during render breaks hydration.
 - The web app is a static export: nothing in `app/` runs on a server. Server code goes in `worker/`, which has the types of the Workers runtime, not of a browser. After a change to `wrangler.jsonc`, run `pnpm types:worker`.
-- `docs/backend.md` is the contract with the clients. Change it together with what the server answers.
+- `docs/backend.md` is the contract with the clients. Change it together with what the server answers. A new route or status goes into `shared/openapi.ts`, and `pnpm openapi` writes `docs/openapi.json` from it.
+- `POST /api/auth/callback/apple` passes the origin check, so it only redirects. Work belongs in the `GET` after it, which checks the `state`.
 - Every query on an account's data is limited to the user of the session, and every value in it is bound. Never log an email address, code, token, cookie or goal, or an error's own words from a deployed Worker.
 - Never edit a migration that has been committed; add one. `scripts/auth-schema.ts` writes those for Better Auth's tables.
 - `index.html` is the original prototype, kept as the reference for behaviour and look. Don't edit it.
@@ -41,9 +42,9 @@ You decide which layer fits each behavior. Rules:
 Setup:
 
 - Visual: the Playwright screenshot tests on Storybook stories. For any visual state (variants, disabled, error), add a story; never assert on classes or props. Write baselines only with `pnpm test:visual:update`, never with Playwright on the host, and look at the PNGs you rewrote.
-- Integration: Storybook stories with a `play` function, using `storybook/test`. Mock persistence at the story level: start from `seedGoals` in `components/blocker-map/story-goals.ts`, where Ann is signed in, and override `loadEntries` or `saveEntry` with `mocked()` for failures. The server is `story-server.ts`: `setOnline(false)`, `serverSays(path, status, body)`.
+- Integration: Storybook stories with a `play` function, using `storybook/test`. Mock persistence at the story level: start from `seedGoals` in `components/blocker-map/story-goals.ts`, where Ann is signed in, and override `loadEntries` or `saveEntry` with `mocked()` for failures. The server is `story-server.ts`: `setOnline(false)`, `serverSays(path, status, body)`. For a page that Apple sent the user back to: `seedBackFromApple`.
 - Unit: Vitest, pure logic only, next to the module (`lib/graph.test.ts`).
-- Server: Vitest with `@cloudflare/vitest-plugin`, next to the module (`worker/app.test.ts`), with `vitest.server.config.mts`. The files in `out/` are only there after a build: what depends on them is for e2e. `worker/test/server.ts` has the clients: a browser with cookies and a phone with a token.
+- Server: Vitest with `@cloudflare/vitest-plugin`, next to the module (`worker/app.test.ts`), with `vitest.server.config.mts`. The files in `out/` are only there after a build: what depends on them is for e2e. `worker/test/server.ts` has the clients: a browser with cookies and a phone with a token. They check every answer against `docs/openapi.json`. Apple is `worker/test/apple.ts`: no test may reach the real one.
 - e2e: Playwright against the running app, in `e2e/`, with `playwright-e2e.config.ts`, separate from the screenshot tests. `e2e/api.ts` signs in with the code from the Worker's output.
 
 Mutation testing:

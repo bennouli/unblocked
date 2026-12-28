@@ -1,6 +1,15 @@
 import { env } from "cloudflare:workers"
 import { afterEach, expect, test, vi } from "vitest"
 
+import {
+  APPLE_SETUP,
+  fakeApple,
+  FROM_APP,
+  IOS,
+  newPerson,
+  viaApple,
+  WEB,
+} from "./test/apple"
 import { breakable, count } from "./test/database"
 import { change, goal } from "./test/goals"
 import {
@@ -162,4 +171,159 @@ test.each([
   expect(await answer.json()).toEqual({ error: "server-error" })
   expect(await rows()).toEqual(before)
   expect(await client.user()).not.toBeNull()
+})
+
+/** Somebody who signs in with Apple in one place or both. Gives the client that signed in last. */
+async function withApple(
+  apple: ReturnType<typeof fakeApple>,
+  on: Server,
+  ...places: ("web" | "app")[]
+) {
+  const person = newPerson()
+  let client = on.browser()
+  for (const place of places)
+    if (place === "web") {
+      client = on.browser()
+      await viaApple(apple, client, person)
+    } else {
+      client = on.phone()
+      await client.post(FROM_APP, await apple.forApp(person))
+    }
+  return { client, person }
+}
+
+const isGone = async (email: string) =>
+  (await count(`"user" WHERE email = ?1`, email)) === 0
+
+test.each([
+  { places: ["web"], ids: [WEB] },
+  { places: ["app"], ids: [IOS] },
+  { places: ["web", "app"], ids: [WEB, IOS] },
+  { places: ["app", "web"], ids: [WEB, IOS] },
+] as const)(
+  "deleting an account that signed in with Apple ($places) revokes what Apple gave each app",
+  async ({ places, ids }) => {
+    const apple = fakeApple()
+    const on = server(APPLE_SETUP)
+    const written = terminal()
+    const others = await withApple(apple, on, "web", "app")
+    const { client, person } = await withApple(apple, on, ...places)
+    expect((await client.deleteAccount()).status).toBe(200)
+    await vi.waitFor(() => expect(apple.revoked).toHaveLength(ids.length))
+    expect(apple.revoked.map(({ clientId }) => clientId).sort()).toEqual(
+      [...ids].sort()
+    )
+    for (const { token } of apple.revoked)
+      expect(token).toMatch(/^refresh-code-\d+$/)
+    expect(await isGone(person.email!)).toBe(true)
+    expect(await others.client.user()).not.toBeNull()
+
+    // With Apple it starts over, too.
+    const again = on.browser()
+    await viaApple(apple, again, person)
+    expect(await again.user()).toMatchObject({ email: person.email })
+    expect(written()).toEqual([])
+  }
+)
+
+test("signing in with Apple again is recent enough", async () => {
+  const start = Date.now()
+  vi.useFakeTimers({ toFake: ["Date"], now: start })
+  const apple = fakeApple()
+  const on = server(APPLE_SETUP)
+  const { client, person } = await withApple(apple, on, "web")
+  vi.setSystemTime(start + DAY)
+  expect((await client.deleteAccount()).status).toBe(400)
+  await viaApple(apple, client, person)
+  expect((await client.deleteAccount()).status).toBe(200)
+})
+
+test.each<[string, () => Response, number, string]>([
+  ["500", () => new Response(null, { status: 500 }), 3, "answered 500"],
+  ["429", () => new Response(null, { status: 429 }), 3, "answered 429"],
+  [
+    "no answer",
+    () => {
+      throw new Error("refresh-code")
+    },
+    3,
+    "didn't answer",
+  ],
+  [
+    "400",
+    () => Response.json({ error: "invalid_client" }, { status: 400 }),
+    1,
+    "answered 400 invalid_client",
+  ],
+])(
+  "the account goes without Apple, too (%s)",
+  async (_, answer, times, what) => {
+    const written = terminal()
+    const apple = fakeApple()
+    const on = server(APPLE_SETUP)
+    const { client, person } = await withApple(apple, on, "app")
+    apple.says["/auth/revoke"] = answer
+    expect((await client.deleteAccount()).status).toBe(200)
+    expect(await isGone(person.email!)).toBe(true)
+    const tries = () => apple.asked.filter((path) => path === "/auth/revoke")
+    await vi.waitFor(() => expect(written()).toHaveLength(times), 8000)
+    // No further one.
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    expect(tries()).toHaveLength(times)
+    expect(written()).toEqual(Array(times).fill(`Apple: /auth/revoke ${what}`))
+  }
+)
+
+test("Apple is asked again when it didn't answer", async () => {
+  terminal()
+  const apple = fakeApple()
+  const { client } = await withApple(apple, server(APPLE_SETUP), "web")
+  apple.says["/auth/revoke"] = () => {
+    delete apple.says["/auth/revoke"]
+    throw new Error("offline")
+  }
+  await client.deleteAccount()
+  await vi.waitFor(() => expect(apple.revoked).toHaveLength(1), 3000)
+})
+
+test("a token that can't be used any more doesn't hold up the account", async () => {
+  const written = terminal()
+  const apple = fakeApple()
+  const on = server(APPLE_SETUP)
+  const [ann, ben] = [
+    await withApple(apple, on, "web"),
+    await withApple(apple, on, "web"),
+  ]
+  // Apple's settings were taken out since.
+  const byCode = await signIn(server(), undefined, ann.person.email)
+  expect((await byCode.deleteAccount()).status).toBe(200)
+  // The server got another secret since.
+  const BETTER_AUTH_SECRET = "another-secret-for-the-tests-0123456789"
+  const later = server({ ...APPLE_SETUP, BETTER_AUTH_SECRET })
+  const again = await signIn(later, undefined, ben.person.email)
+  expect((await again.deleteAccount()).status).toBe(200)
+  await vi.waitFor(() =>
+    expect(written()).toEqual([
+      "Apple: not set up, so a token stays valid",
+      "Apple: a token can't be read, so it stays valid",
+    ])
+  )
+  expect(await isGone(ann.person.email!)).toBe(true)
+  expect(await isGone(ben.person.email!)).toBe(true)
+  expect(apple.revoked).toEqual([])
+})
+
+test("an account that couldn't be deleted keeps its token at Apple", async () => {
+  terminal()
+  const apple = fakeApple()
+  const { DB, failOn } = breakable()
+  const { client } = await withApple(
+    apple,
+    server({ ...APPLE_SETUP, DB }),
+    "web"
+  )
+  failOn('DELETE FROM "user"')
+  expect((await client.deleteAccount()).status).toBe(500)
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(apple.asked).not.toContain("/auth/revoke")
 })

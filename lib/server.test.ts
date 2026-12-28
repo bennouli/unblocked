@@ -2,12 +2,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import {
   askForCode,
-  canSignIn,
   deleteAccount,
   endSession,
   enterCode,
   readGoals,
+  startWithApple,
   syncGoals,
+  waysToSignIn,
+  whoIsSignedIn,
 } from "./server"
 
 /** The network: what comes back, or an error if nothing does. */
@@ -81,8 +83,19 @@ test("asks as docs/backend.md says", async () => {
   })
   await readGoals("ann", "50-120")
   expect(request()).toMatchObject({ asked: "GET /api/v1/goals?since=50-120" })
-  await canSignIn()
+  await waysToSignIn()
   expect(request()).toMatchObject({ asked: "GET /api/v1/config" })
+  await startWithApple("delete")
+  expect(request()).toMatchObject({
+    asked: "POST /api/auth/sign-in/social",
+    body: { provider: "apple", callbackURL: "/?apple=delete" },
+    type,
+  })
+  await whoIsSignedIn()
+  expect(request()).toMatchObject({
+    asked: "GET /api/auth/get-session",
+    cache: "no-store",
+  })
 })
 
 test("doesn't wait for an answer for ever", async () => {
@@ -119,9 +132,19 @@ test("says what went wrong with the account", async () => {
     })
   }
   answers(429, {}, { "x-retry-after": "90" })
-  expect(await askForCode(EMAIL)).toEqual({ why: "too-many", seconds: 90 })
+  expect(await askForCode(EMAIL)).toEqual({
+    why: "too-many-codes",
+    seconds: 90,
+  })
   answers(429, {})
-  expect(await askForCode(EMAIL)).toEqual({ why: "too-many" })
+  expect(await askForCode(EMAIL)).toEqual({ why: "too-many-codes" })
+  expect(await enterCode(EMAIL, "1")).toEqual({
+    ok: false,
+    problem: { why: "too-many-codes" },
+  })
+  // Not about codes.
+  expect(await endSession()).toEqual({ why: "too-many" })
+  expect(await deleteAccount("ann")).toEqual({ why: "too-many" })
   answers(200, {})
   expect(await askForCode(EMAIL)).toBeNull()
 })
@@ -132,10 +155,9 @@ test("knows who signed in, and whether one can", async () => {
     ok: true,
     user: { id: "ann", email: EMAIL },
   })
-  answers(200, { signIn: { email: false, apple: false } })
-  expect(await canSignIn()).toBe(false)
-  answers(200, { signIn: { email: true, apple: false } })
-  expect(await canSignIn()).toBe(true)
+  const signIn = { email: false, apple: true }
+  answers(200, { signIn })
+  expect(await waysToSignIn()).toEqual(signIn)
 })
 
 const page = { goals: [], cursor: "0", more: false }
@@ -171,7 +193,9 @@ test.each([
   const none = { why: "no-answer" }
   expect(await askForCode(EMAIL)).toEqual(none)
   expect(await enterCode(EMAIL, "1")).toEqual({ ok: false, problem: none })
-  expect(await canSignIn()).toBeNull()
+  expect(await waysToSignIn()).toBeNull()
+  expect(await startWithApple("sign-in")).toEqual({ ok: false, problem: none })
+  expect(await whoIsSignedIn()).toEqual({ ok: false, problem: none })
   expect(await syncGoals("ann", [])).toEqual({ ok: false, ...none })
 })
 
@@ -181,4 +205,42 @@ test("a sign-in that is answered with something else is none", async () => {
     ok: false,
     problem: { why: "no-answer" },
   })
+})
+
+test("goes to Apple, and nowhere else", async () => {
+  const address = "https://appleid.apple.com/auth/authorize?state=x"
+  answers(200, { url: address, redirect: false })
+  expect(await startWithApple("sign-in")).toEqual({ ok: true, address })
+  for (const body of [
+    { url: "https://evil.example/https://appleid.apple.com/" },
+    { url: "https://appleid.apple.com.evil.example/" },
+    { url: 1 },
+    {},
+    null,
+  ]) {
+    answers(200, body)
+    expect(await startWithApple("sign-in")).toEqual({
+      ok: false,
+      problem: { why: "no-answer" },
+    })
+  }
+  answers(429, {}, { "x-retry-after": "60" })
+  expect(await startWithApple("sign-in")).toEqual({
+    ok: false,
+    problem: { why: "too-many", seconds: 60 },
+  })
+})
+
+test("finds out who is signed in", async () => {
+  const user = { id: "ann", email: EMAIL }
+  answers(200, { user, session: {} })
+  expect(await whoIsSignedIn()).toEqual({ ok: true, user })
+  for (const [status, body, why] of [
+    [200, null, "not-signed-in"],
+    [200, { message: "Log in to this network" }, "no-answer"],
+    [500, { error: "server-error" }, "failed"],
+  ] as const) {
+    answers(status, body)
+    expect(await whoIsSignedIn()).toEqual({ ok: false, problem: { why } })
+  }
 })

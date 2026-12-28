@@ -2,8 +2,9 @@ import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { signIn } from "@/lib/account"
-import { askForCode, canSignIn } from "@/lib/server"
+import { askForCode, waysToSignIn } from "@/lib/server"
 
+import { AppleButton } from "./AppleButton"
 import { CodeForm } from "./CodeForm"
 import { FieldForm } from "./FieldForm"
 import { Row, Text, Title } from "./parts"
@@ -11,7 +12,7 @@ import { problemText } from "./texts"
 import { useFocusOnChange } from "./useFocusOnChange"
 import { useRequest } from "./useRequest"
 
-/** An email address, then the code that was sent there. */
+/** An email address, then the code that was sent there. Or Apple, where the server has that. */
 export function SignInScreen({
   again,
 }: {
@@ -20,13 +21,13 @@ export function SignInScreen({
 }) {
   const [email, setEmail] = useState(again ?? "")
   const [step, setStep] = useState<"address" | "another" | "code">("address")
-  const [isPossible, setPossible] = useState(true)
+  // Without an answer the form stays: sending it will tell.
+  const [ways, setWays] = useState({ email: true, apple: false })
+  const isPossible = ways.email
   const { isBusy, problem, setProblem, run } = useRequest()
   useFocusOnChange(isPossible)
 
-  const look = () =>
-    // Without an answer the form stays: sending it will tell.
-    canSignIn().then((can) => setPossible(can ?? true))
+  const look = () => waysToSignIn().then((found) => found && setWays(found))
   useEffect(() => void look(), [])
 
   if (!isPossible)
@@ -86,6 +87,7 @@ export function SignInScreen({
         }
       />
       <Text dim>You don&apos;t need a password.</Text>
+      {ways.apple && <AppleButton to="sign-in" />}
     </>
   )
 }

@@ -11,6 +11,7 @@ pnpm start   # the build on http://localhost:8787, with the Worker as deployed, 
 pnpm lint
 pnpm format                   # Prettier; `pnpm format:check` only checks
 pnpm test    # unit, server and integration tests
+pnpm openapi # writes docs/openapi.json, after a change to shared/protocol.ts or shared/openapi.ts
 ```
 
 - `lib/graph.ts`: the rules (what is blocked, ready, waiting)
@@ -21,10 +22,12 @@ pnpm test    # unit, server and integration tests
   sent or received
 - `lib/goal-storage.ts`: saving that in this browser's localStorage
 - `lib/sync-run.ts`, `lib/sync-schedule.ts`: one run of the sync, and when there is one
+- `lib/address-bar.ts`: leaving for Apple and noticing that the user is back
 - `lib/server.ts`, `lib/answers.ts`, `lib/account.ts`: requests to `/api`, reading the answers, signing in and out
 - `app/manifest.ts`, `lib/service-worker.js`: the installable app, see below
 - `shared/`: what the server and the app both need for sync: goal checks, request shapes, limits, the merge. Only
-  `protocol.ts` uses zod
+  `protocol.ts` and `openapi.ts` use zod
+- `docs/openapi.json`: the API for generating a client, written from `shared/`
 - `worker/`: the server, a Cloudflare Worker that answers `/api`: sign-in, goals, cleanup. `wrangler.jsonc` configures it
 - `migrations/`: the tables of its database (D1)
 - `public/_headers`: the response headers of the static files
@@ -44,6 +47,8 @@ The icons in `app/` and `public/` are all drawn from `app/icon.svg`. Export the 
 
 One Cloudflare Worker serves everything: the files in `out/`, and `/api` with the Hono app in `worker/`. The plan for
 accounts and sync, what clients have to know, and what to set up before a deployment, is `docs/backend.md`.
+
+Signing in with Apple is off until its settings are there. Locally it stays off: Apple accepts no localhost address.
 
 `pnpm dev` starts `next dev` and `wrangler dev` together and stops both. `next dev` passes `/api` on to the Worker, so the
 browser sees one origin.
@@ -71,7 +76,8 @@ pnpm storybook         # http://localhost:6006
 pnpm build-storybook   # static build in storybook-static/
 ```
 
-Stories never touch localStorage or the network: `.storybook/preview.tsx` mocks `lib/goal-storage.ts`,
+Stories never touch localStorage or the network, and never leave their page: `.storybook/preview.tsx` mocks
+`lib/goal-storage.ts` and `lib/address-bar.ts`,
 `components/blocker-map/story-goals.ts` resets the store before each story and seeds goals, and `story-server.ts` answers
 the requests. Somebody is signed in unless a story says otherwise.
 

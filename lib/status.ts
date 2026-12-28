@@ -16,3 +16,22 @@ export function statusText(now: {
   if (now.hasUnsent) return "Saved on this device"
   return now.isComplete ? "Saved" : "Loading your goals…"
 }
+
+/** What to say when somebody is back from Apple and it didn't work. The reasons are Apple's, Better Auth's or our own. */
+export function appleText(to: "sign-in" | "delete", why: string) {
+  const text = () => {
+    switch (why) {
+      case "user_cancelled_authorize":
+        return "You didn't sign in with Apple. You can try again, or use your email address."
+      case "email_not_found":
+        return "Apple didn't share an email address that it has checked. Use your email address here instead."
+      case "state_mismatch":
+        return "That took too long, or it began in another browser. Try again."
+      case "no-answer":
+        return "No connection. Try again when you're online."
+      default:
+        return "Signing in with Apple didn't work. Try again in a moment, or use your email address."
+    }
+  }
+  return to === "delete" ? `Nothing was deleted. ${text()}` : text()
+}

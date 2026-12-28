@@ -9,6 +9,7 @@ import { DatabaseSync } from "node:sqlite"
 
 import { betterAuth } from "better-auth"
 
+import { createApple } from "../worker/apple"
 import { authOptions } from "../worker/auth-options"
 
 const migrations = new URL("../migrations/", import.meta.url)
@@ -26,6 +27,14 @@ export const auth = betterAuth(
     sendSignInCode: async () => {},
     mayBeSentACode: async () => false,
     deleteAccount: async () => {},
+    // It has columns of its own, which are there whether or not a Worker uses it.
+    apple: createApple({
+      teamId: "",
+      keyId: "",
+      privateKey: "",
+      servicesId: "",
+      appId: "",
+    }),
     inBackground: () => {},
   })
 )

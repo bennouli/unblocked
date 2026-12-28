@@ -6,8 +6,14 @@ import {
   syncNow,
   unsentOf,
 } from "./goal-store"
+import { goTo, type AppleReturn } from "./address-bar"
 import type { CurrentAccount } from "./goal-storage"
-import { deleteAccount, enterCode, type Problem } from "./server"
+import {
+  deleteAccount,
+  enterCode,
+  startWithApple,
+  type Problem,
+} from "./server"
 
 // What the user can do with the account. Each says what went wrong, or null.
 
@@ -18,6 +24,16 @@ export async function signIn(
   const answer = await enterCode(email, code)
   if (!answer.ok) return answer.problem
   enter(answer.user)
+  return null
+}
+
+/** Leaves the page for Apple's. lib/goal-store.ts goes on when the user is back. */
+export async function goToApple(
+  to: AppleReturn["to"]
+): Promise<Problem | null> {
+  const start = await startWithApple(to)
+  if (!start.ok) return start.problem
+  goTo(start.address)
   return null
 }
 

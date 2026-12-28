@@ -1,11 +1,17 @@
-import { expect, type within } from "storybook/test"
+import { expect, waitFor, type within } from "storybook/test"
 
 import preview from "@/.storybook/preview"
 
 import { inPage } from "./page-decorator"
 import { SignInScreen } from "./SignInScreen"
-import { seedSignedOut } from "./story-goals"
-import { CODE, serverSays, setOnline } from "./story-server"
+import { seedSignedOut, wentTo } from "./story-goals"
+import {
+  APPLE_PAGE,
+  CODE,
+  seedApple,
+  serverSays,
+  setOnline,
+} from "./story-server"
 
 const SEND = "/api/auth/email-otp/send-verification-otp"
 const ENTER = "/api/auth/sign-in/email-otp"
@@ -49,6 +55,52 @@ export const Address = meta.story()
 
 export const Again = meta.story({ args: { again: EMAIL } })
 
+const appleButton = (canvas: Canvas) =>
+  canvas.findByRole("button", { name: "Continue with Apple" })
+
+/** The server has signing in with Apple, too. */
+export const WithApple = meta.story({
+  beforeEach: seedApple,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await appleButton(canvas))
+    await waitFor(() =>
+      expect(wentTo()).toEqual([`${APPLE_PAGE}?for=/?apple=sign-in`])
+    )
+    // Coming back with the browser's button, they can use it again.
+    await userEvent.click(await appleButton(canvas))
+    await waitFor(() => expect(wentTo()).toHaveLength(2))
+  },
+})
+
+export const AppleOffline = meta.story({
+  beforeEach: seedApple,
+  play: async ({ canvas, userEvent }) => {
+    const button = await appleButton(canvas)
+    setOnline(false)
+    await userEvent.click(button)
+    await expect(
+      await canvas.findByText("No connection. Try again when you're online.")
+    ).toHaveRole("alert")
+    await expect(wentTo()).toEqual([])
+  },
+})
+
+/** Nothing about codes, which they never asked for. */
+export const AppleTooOften = meta.story({
+  beforeEach: () => {
+    seedApple()
+    serverSays("/api/auth/sign-in/social", 429, {}, { "x-retry-after": "600" })
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await appleButton(canvas))
+    await expect(
+      await canvas.findByText(
+        "That was a lot in a short time. You can go on in 10 minutes."
+      )
+    ).toHaveRole("alert")
+  },
+})
+
 const seedUnavailable = () =>
   serverSays("/api/v1/config", 200, {
     signIn: { email: false, apple: false },
@@ -61,6 +113,7 @@ export const NotPossible = meta.story({
     await expect(
       await canvas.findByText("Signing in isn't possible here right now.")
     ).toBeInTheDocument()
+    await expect(canvas.queryByRole("img")).not.toBeInTheDocument()
     await expect(
       canvas.queryByLabelText("Email address")
     ).not.toBeInTheDocument()
@@ -125,20 +178,28 @@ export const TooManyTries = meta.story({
   play: async ({ canvas, userEvent }) => {
     await userEvent.type(address(canvas), `${EMAIL}{Enter}`)
     await expect(
-      await canvas.findByText("Too many tries. Try again in 2 minutes.")
+      await canvas.findByText(
+        "That was a lot of codes in a short time. You can go on in 2 minutes."
+      )
     ).toBeInTheDocument()
     serverSays(SEND, 429, {}, { "x-retry-after": "60" })
     await userEvent.type(address(canvas), "{Enter}")
     await expect(
-      await canvas.findByText("Too many tries. Try again in a minute.")
+      await canvas.findByText(
+        "That was a lot of codes in a short time. You can go on in a minute."
+      )
     ).toBeInTheDocument()
     serverSays(SEND, 429)
     await userEvent.type(address(canvas), "{Enter}")
     await expect(
       await canvas.findByText(
-        "Too many tries. Take a break and try again later."
+        "That was a lot of codes in a short time. Take a break and go on later."
       )
     ).toBeInTheDocument()
+    // The server has said long ago that it doesn't have this.
+    await expect(
+      canvas.queryByRole("button", { name: "Continue with Apple" })
+    ).toBeNull()
   },
 })
 

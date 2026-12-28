@@ -31,7 +31,13 @@ export function BlockerMap() {
   function screen() {
     if (page === "sign-in") return <SignInScreen again={account?.email} />
     if (page && account)
-      return <AccountScreen account={account} parked={state.parked} />
+      return (
+        <AccountScreen
+          account={account}
+          parked={state.parked}
+          start={page === "delete" ? "delete" : "overview"}
+        />
+      )
     if (!goal)
       return (
         <HomeScreen

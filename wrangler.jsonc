@@ -43,9 +43,17 @@
     "APP_ORIGIN": "",
     // Who the mails with the sign-in codes are from: an address of a domain that Cloudflare may send mail for.
     "MAIL_FROM": "",
+    // For signing in with Apple, together with the secret APPLE_PRIVATE_KEY: docs/backend.md says where to find them. While
+    // one is missing, there is only signing in by email.
+    "APPLE_TEAM_ID": "",
+    "APPLE_KEY_ID": "",
+    // What Apple knows the web app as (a Services ID), and the iOS app (its App ID, the same as its bundle id).
+    "APPLE_SERVICES_ID": "",
+    "APPLE_APP_ID": "",
     // Stays empty. Only `pnpm start` sets it, on a developer's machine (worker/site.ts).
     "LOCAL_SIGN_IN": "",
   },
+  // Not in this list: APPLE_PRIVATE_KEY, because a deployment without it is fine. Its type is in worker/secrets.d.ts.
   "secrets": { "required": ["BETTER_AUTH_SECRET"] },
   // Only for `wrangler dev`. In development, next.config.ts passes /api on to this port. Without the host, the Worker
   // would see requests to the domain of the first route here, once there is one, and take them for deployed ones.
