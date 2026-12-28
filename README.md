@@ -16,7 +16,12 @@ pnpm test    # unit, server and integration tests
 - `lib/graph.ts`: the rules (what is blocked, ready, waiting)
 - `lib/map-layout.ts`: where the boxes and arrows go
 - `lib/goal-store.ts`: app state, undo and every action
-- `lib/goal-storage.ts`: saving, currently to this browser's localStorage
+- `lib/view.ts`: where the user is, and that they stay there when a goal changes on another device
+- `lib/device.ts`, `lib/goal-entry.ts`: what this device has of an account, and what becomes of it when a goal is edited,
+  sent or received
+- `lib/goal-storage.ts`: saving that in this browser's localStorage
+- `lib/sync-run.ts`, `lib/sync-schedule.ts`: one run of the sync, and when there is one
+- `lib/server.ts`, `lib/answers.ts`, `lib/account.ts`: requests to `/api`, reading the answers, signing in and out
 - `app/manifest.ts`, `lib/service-worker.js`: the installable app, see below
 - `shared/`: what the server and the app both need for sync: goal checks, request shapes, limits, the merge. Only
   `protocol.ts` uses zod
@@ -66,8 +71,9 @@ pnpm storybook         # http://localhost:6006
 pnpm build-storybook   # static build in storybook-static/
 ```
 
-Stories never touch localStorage: `.storybook/preview.tsx` mocks `lib/goal-storage.ts`, and
-`components/blocker-map/story-goals.ts` resets the store before each story and seeds goals.
+Stories never touch localStorage or the network: `.storybook/preview.tsx` mocks `lib/goal-storage.ts`,
+`components/blocker-map/story-goals.ts` resets the store before each story and seeds goals, and `story-server.ts` answers
+the requests. Somebody is signed in unless a story says otherwise.
 
 ## Tests
 

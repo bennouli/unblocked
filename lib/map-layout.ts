@@ -1,4 +1,4 @@
-import type { Graph } from "@/lib/graph"
+import { connectedSteps, type Graph } from "@/lib/graph"
 
 export const NODE_WIDTH = 168
 export const NODE_HEIGHT = 86
@@ -6,20 +6,31 @@ const GAP_X = 22
 const GAP_Y = 54
 const PAD = 8
 
+/** How far each step is below the goal, by the longest way. Settles a step only after everything it blocks. */
+function rankSteps(g: Graph, ids: string[]) {
+  const rank: Record<string, number> = {}
+  const unsettled: Record<string, number> = {}
+  for (const id of ids) {
+    rank[id] = 0
+    unsettled[id] ??= 0
+    for (const c of g.nodes[id].n) unsettled[c] = (unsettled[c] ?? 0) + 1
+  }
+  const settled = [g.root]
+  for (const id of settled)
+    for (const c of g.nodes[id].n) {
+      rank[c] = Math.max(rank[c], rank[id] + 1)
+      if (!--unsettled[c]) settled.push(c)
+    }
+  return rank
+}
+
 /** Places every step below everything it blocks, with parents centred over their blockers. */
 export function layoutMap(g: Graph) {
-  const rank: Record<string, number> = {}
+  const ids = connectedSteps(g)
+  const rank = rankSteps(g, ids)
   const children: Record<string, string[]> = {}
   const column: Record<string, number> = {}
   let columns = 0
-
-  const setRank = (id: string, r: number) => {
-    if (rank[id] >= r) return
-    rank[id] = r
-    g.nodes[id].n.forEach((c) => setRank(c, r + 1))
-  }
-  setRank(g.root, 0)
-  const ids = Object.keys(rank)
 
   // A shared blocker is placed under one parent only.
   const placed = new Set([g.root])
@@ -31,6 +42,7 @@ export function layoutMap(g: Graph) {
     })
   }
 
+  // Calls itself once for every level, which is at most MAX_STEPS.
   const setColumn = (id: string) => {
     const kids = children[id]
     kids.forEach(setColumn)

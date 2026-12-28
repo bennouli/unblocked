@@ -1,7 +1,15 @@
 import { expect, mocked, waitFor, within } from "storybook/test"
 
 import preview from "@/.storybook/preview"
-import { loadGoals, saveGoal } from "@/lib/goal-storage"
+import {
+  loadAccounts,
+  loadEntries,
+  loadEntry,
+  loadOldGoals,
+  saveAccounts,
+  saveEntry,
+} from "@/lib/goal-storage"
+import { syncNow } from "@/lib/goal-store"
 
 import { BlockerMap } from "./BlockerMap"
 import {
@@ -12,14 +20,17 @@ import {
   waitingGoal,
 } from "./fixtures"
 import { saveInAnotherTab, savedGoals, seedGoals } from "./story-goals"
+import { CODE, setOnline } from "./story-server"
 
-// The whole app with its real store; only the storage is mocked. A story with a play function is an integration test
+// The whole app with its real store and sync; only the storage and the network are mocked. A story with a play function is an integration test
 // (`pnpm test:integration`), and the screenshot tests capture the state it ends in.
 const meta = preview.meta({
   component: BlockerMap,
   // A docs page shows all stories at once, and these share one store and one keyboard focus.
   tags: ["!autodocs"],
   parameters: { layout: "fullscreen" },
+  // The app waits a moment before it syncs. The screenshot is of what comes after.
+  afterEach: () => syncNow(),
 })
 
 type Canvas = ReturnType<typeof within>
@@ -61,7 +72,7 @@ export const SavedGoals = meta.story({
 export const AddGoal = meta.story({
   play: async ({ canvas, userEvent }) => {
     await userEvent.type(
-      canvas.getByLabelText("Your goal"),
+      await canvas.findByLabelText("Your goal"),
       "Move house{Enter}"
     )
 
@@ -78,7 +89,7 @@ export const NewGoalAsksAgain = meta.story({
   play: async ({ canvas, userEvent }) => {
     const question = "What's stopping you from “Move house”?"
     await userEvent.type(
-      canvas.getByLabelText("Your goal"),
+      await canvas.findByLabelText("Your goal"),
       "Move house{Enter}"
     )
     await userEvent.click(await button(canvas, "All goals"))
@@ -102,7 +113,7 @@ export const NewGoalAsksAgain = meta.story({
 
 export const EmptyGoalIgnored = meta.story({
   play: async ({ canvas, userEvent }) => {
-    await userEvent.type(canvas.getByLabelText("Your goal"), "   ")
+    await userEvent.type(await canvas.findByLabelText("Your goal"), "   ")
     await userEvent.click(await button(canvas, "Start"))
 
     await expect(heading(canvas)).toHaveTextContent(
@@ -221,7 +232,7 @@ export const SameBlockerTwice = meta.story({
   beforeEach: () => seedGoals({ invoice: readyGoal() }, "invoice"),
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await button(canvas, /^Send the overdue invoice/))
-    mocked(saveGoal).mockClear()
+    mocked(saveEntry).mockClear()
     const input = canvas.getByLabelText("What is stopping you")
     await userEvent.type(input, "i don't know my HOURS{Enter}")
 
@@ -231,7 +242,7 @@ export const SameBlockerTwice = meta.story({
     await expect(
       canvas.queryByRole("button", { name: "Undo" })
     ).not.toBeInTheDocument()
-    await expect(saveGoal).not.toHaveBeenCalled()
+    await expect(saveEntry).not.toHaveBeenCalled()
   },
 })
 
@@ -584,7 +595,8 @@ export const WaitingStepComesBack = meta.story({
 export const SaveFails = meta.story({
   beforeEach: () => {
     seedGoals({ invoice: readyGoal({ doing: "export" }) }, "invoice")
-    mocked(saveGoal).mockImplementation(() => {
+    setOnline(false)
+    mocked(saveEntry).mockImplementation(() => {
       throw new Error("QuotaExceededError")
     })
   },
@@ -603,36 +615,68 @@ export const SaveFails = meta.story({
 export const FailedSaveIsRetried = meta.story({
   beforeEach: () => {
     seedGoals({ invoice: newGoal(), passport: doneGoal() }, "invoice")
-    mocked(saveGoal).mockImplementationOnce(() => {
+    setOnline(false)
+    mocked(saveEntry).mockImplementationOnce(() => {
       throw new Error("QuotaExceededError")
     })
   },
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(await button(canvas, "Nothing. I could do it today"))
+    const answer = await button(canvas, "Nothing. I could do it today")
+    // The sync at the start would try to save it again too.
+    await syncNow()
+    await userEvent.click(answer)
     await expect(savedGoals().invoice.nodes.invoice.a).toBe(false)
     await userEvent.click(await button(canvas, "All goals"))
     await userEvent.type(
-      canvas.getByLabelText("Your goal"),
+      await canvas.findByLabelText("Your goal"),
       "Move house{Enter}"
     )
 
-    await expect(canvas.getByText("Saved")).toBeInTheDocument()
+    await expect(canvas.getByText("Saved on this device")).toBeInTheDocument()
     await expect(savedGoals().invoice.nodes.invoice.a).toBe(true)
     await expect(Object.keys(savedGoals())).toHaveLength(3)
   },
 })
 
+/** Without storage one can sign in and work as long as the page is open. The server keeps the goals. */
 export const StorageBlocked = meta.story({
   beforeEach: () => {
-    mocked(loadGoals).mockImplementation(() => {
-      throw new Error("SecurityError")
-    })
+    for (const access of [
+      loadAccounts,
+      saveAccounts,
+      loadEntries,
+      loadEntry,
+      loadOldGoals,
+      saveEntry,
+    ])
+      mocked(access).mockImplementation(() => {
+        throw new Error("SecurityError")
+      })
   },
-  play: async ({ canvas }) => {
+  play: async ({ canvas, userEvent }) => {
     await expect(
       await canvas.findByText("Nothing is saved in this view.")
     ).toBeInTheDocument()
-    await expect(canvas.getByLabelText("Your goal")).toBeEnabled()
+    await userEvent.type(
+      canvas.getByLabelText("Email address"),
+      "ann@mail.example{Enter}"
+    )
+    await userEvent.type(
+      await canvas.findByLabelText("Six-digit code"),
+      `${CODE}{Enter}`
+    )
+    setOnline(false)
+    await userEvent.type(
+      await canvas.findByLabelText("Your goal"),
+      "Move house{Enter}"
+    )
+    await expect(heading(canvas)).toHaveTextContent("“Move house”")
+    await expect(
+      canvas.getByText("Not saved. Your next change tries again.")
+    ).toBeInTheDocument()
+
+    setOnline(true)
+    await expect(await canvas.findByText("Saved")).toBeInTheDocument()
   },
 })
 
@@ -652,7 +696,8 @@ export const ChangedInAnotherTab = meta.story({
 export const UnsavedChangesStay = meta.story({
   beforeEach: () => {
     seedGoals({ invoice: newGoal(), passport: doneGoal() }, "invoice")
-    mocked(saveGoal).mockImplementation(() => {
+    setOnline(false)
+    mocked(saveEntry).mockImplementation(() => {
       throw new Error("QuotaExceededError")
     })
   },

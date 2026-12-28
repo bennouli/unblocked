@@ -87,6 +87,25 @@ test.each(["browser", "phone"] as const)(
   }
 )
 
+test("a client that names another account than its own deletes neither", async () => {
+  const on = server()
+  const [client, other] = [on.browser(), on.browser()]
+  const mine = await fullAccount(on, client)
+  const theirs = await fullAccount(on, other)
+  const before = [await mine.rows(), await theirs.rows()]
+  const deleteAs = (id: string) =>
+    client.post("/api/auth/delete-user", {}, { "x-account": id })
+
+  const answer = await deleteAs(theirs.id)
+  expect(answer.status).toBe(401)
+  expect(await answer.json()).toEqual({ error: "not-signed-in" })
+  expect([await mine.rows(), await theirs.rows()]).toEqual(before)
+
+  expect((await deleteAs(mine.id)).status).toBe(200)
+  expect((await mine.rows())[0]).toBe(0)
+  expect(await theirs.rows()).toEqual(before[1])
+})
+
 test("deleting an account doesn't give back codes to everybody", async () => {
   const on = server()
   const client = on.browser()

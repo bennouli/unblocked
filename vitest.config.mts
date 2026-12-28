@@ -16,6 +16,8 @@ export default defineConfig({
             tags: { include: ["play-fn"] },
           }),
         ],
+        // Vite would find it only when the first story loads, and reload the page in the middle of the tests.
+        optimizeDeps: { include: ["zod"] },
         test: {
           name: "integration",
           browser: {

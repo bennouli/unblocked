@@ -1,13 +1,7 @@
 import { Button } from "@/components/ui/button"
 import { pickStep, start } from "@/lib/goal-store"
-import {
-  formatWhen,
-  liveSteps,
-  readySteps,
-  stepState,
-  waitingSteps,
-  type Goal,
-} from "@/lib/graph"
+import { formatWhen, readySteps, waitingSteps, type Goal } from "@/lib/graph"
+import { askedStep } from "@/lib/view"
 
 import { List, ListRow, Subtitle, Text, Title } from "./parts"
 import { Question } from "./Question"
@@ -35,11 +29,7 @@ export function GoalScreen({
 }) {
   const ready = readySteps(goal, now)
   const waiting = waitingSteps(goal, now)
-  // Without a chosen step, ask about the next one that has no answer yet.
-  const current =
-    focus && goal.nodes[focus]
-      ? focus
-      : liveSteps(goal).find((x) => stepState(goal, x, now) === "ask")
+  const current = askedStep(goal, focus, now)
   const { blocker, start: cantStart } = goal.stuck
 
   return (

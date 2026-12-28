@@ -12,9 +12,11 @@ export const Title = ({
   className?: string
   children: ReactNode
 }) => (
+  // It can take the focus when a screen comes up in place of another (BlockerMap).
   <h1
+    tabIndex={-1}
     className={cn(
-      "mt-7 mb-4 text-[clamp(28px,5vw,42px)] leading-[1.1] font-bold text-balance wrap-anywhere",
+      "outline-none mt-7 mb-4 text-[clamp(28px,5vw,42px)] leading-[1.1] font-bold text-balance wrap-anywhere",
       className
     )}
   >
@@ -29,13 +31,16 @@ export const Subtitle = ({ children }: { children: ReactNode }) => (
 export const Text = ({
   dim,
   className,
+  role,
   children,
 }: {
   dim?: boolean
   className?: string
+  role?: "alert" | "status"
   children: ReactNode
 }) => (
   <p
+    role={role}
     className={cn(
       "my-2 max-w-[62ch] wrap-anywhere",
       dim && "text-muted-foreground",

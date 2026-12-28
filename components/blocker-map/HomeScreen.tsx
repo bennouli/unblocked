@@ -10,6 +10,7 @@ import {
 
 import { AskForm, List, ListRow, Subtitle, Text, Title } from "./parts"
 import { StepMap } from "./StepMap"
+import { refusalText } from "./texts"
 
 const step = (t: string, ...n: string[]) => ({ t, n, a: true, d: false })
 const EXAMPLE: Graph = {
@@ -33,11 +34,14 @@ function openLabel(g: Goal, now: number) {
 
 export function HomeScreen({
   goals,
+  refused = {},
   loaded,
   draft,
   now,
 }: {
   goals: Record<string, Goal>
+  /** Those that the server doesn't take, by id. */
+  refused?: Record<string, string>
   loaded: boolean
   draft: string
   now: number
@@ -58,7 +62,20 @@ export function HomeScreen({
           <Subtitle>Your goals</Subtitle>
           <List>
             {ids.map((id) => (
-              <ListRow key={id} text={goals[id].nodes[goals[id].root].t}>
+              <ListRow
+                key={id}
+                text={
+                  <>
+                    {goals[id].nodes[goals[id].root].t}
+                    {refusalText(refused[id]) && (
+                      <span className="text-muted-foreground">
+                        {" "}
+                        Only on this device
+                      </span>
+                    )}
+                  </>
+                }
+              >
                 <Button variant="outline" onClick={() => openGoal(id)}>
                   {openLabel(goals[id], now)}
                 </Button>

@@ -1,6 +1,6 @@
 # Backend and accounts
 
-Status: steps 1 to 3 of the order of work are built, the rest is design.
+Status: steps 1 to 4 of the order of work are built, the rest is design.
 
 ## Decided by Benno (2026-12-28)
 
@@ -33,7 +33,7 @@ Everything below follows from that, but is Claude's proposal. Building the iOS a
 
 Better Auth on D1. The Worker has accounts only when everything they need is there: the database, a way to send mail, a
 secret, its own address and a sender address. Otherwise, and under any other address than its own, such as that of a
-preview, it answers `unavailable` where an account is needed, and the rest of the app works.
+preview, it answers `unavailable` where an account is needed, and the app can't be used without one.
 
 `GET /api/v1/config` needs no session and says how one can sign in: `{ "signIn": { "email": true, "apple": false } }`.
 Both are `false` where there are no accounts.
@@ -76,6 +76,12 @@ No other route of Better Auth can be reached. Their bodies are at most 4 KB.
 - From another origin, any request that may change something is refused, with or without cookies or a token.
 - The `token` in the body of an answer is **not** the one to send. It isn't signed, and the server refuses it: scripts
   on the page can read it, and it is in the database.
+
+### Which account
+
+A client may name the account that it means with the header `x-account: <user id>`, when it reads or syncs goals and when
+it deletes the account. If the session is somebody else's, the answer is `401 not-signed-in` and nothing happens. The web
+app always does: all tabs of a browser share one cookie, and somebody else can have signed in in another one.
 
 ### Errors
 
@@ -244,13 +250,76 @@ An account remembers the highest version of its purged marks, which is what make
 
 ## On the device
 
-- Goals, the cursor and unsent changes are stored per account. The app starts from them without waiting for the network.
-- A change is saved on the device first, then sent. Status: "Saved", "Saved on this device" when it couldn't be sent, "Not saved" when the device couldn't store it.
-- Sync runs at start, after a change, when the connection returns and when the app comes back into view. One run at a time across tabs.
-- A goal that arrives from the server drops the undo steps of that goal, because undo puts a whole goal back and would undo the other device's work.
-- An expired session keeps everything on the device and asks for sign-in again. Signing in as someone else never mixes two accounts' goals.
-- Signing out removes the goals from the device, after a warning if some were never sent.
-- Goals from before accounts (`unblocked:goal:*`) are uploaded into the first account that signs in on that browser, and removed only once the server has them.
+Signed out, the app shows only sign-in. This is how the web app does it; what is said about the user holds for iOS too.
+
+### What is saved
+
+In localStorage, with `lib/goal-storage.ts` as the only module that touches it:
+
+| Key                               | Value                                                                               |
+| --------------------------------- | ----------------------------------------------------------------------------------- |
+| `unblocked:accounts`              | Who is signed in, who else has goals here, and whose the goals from before are      |
+| `unblocked:account:<id>:goal:<…>` | One goal, with what is unsent of it: `base`, the change on its way, and any refusal |
+| `unblocked:account:<id>:cursor`   | How far the account was read                                                        |
+| `unblocked:goal:<…>`              | A goal from before there were accounts                                              |
+
+The app starts from these without waiting for the network. The tab can be gone after any single write, so
+(`lib/device.ts`):
+
+- A goal and what is unsent of it are one value.
+- A change is saved with its id before it is sent, so that it goes out again as the same one.
+- The cursor is saved after the goals that came with it, and removed before them. When everything is read from the start,
+  it is saved only with the last page: until then nobody knows which goals are gone.
+- What doesn't fit into a full storage stays in memory, is sent all the same, and is tried again with the next change. The
+  cursor waits for it. If then the answer is lost and the page is closed as well, the change goes out again under another
+  id, and the merge can count a `stuck` twice.
+
+### Syncing
+
+- Runs at start, a second after a change, when the connection returns and when the app comes back into view. One run at a
+  time across tabs. After a failure again in 5 seconds, then twice as long each time, up to 5 minutes. It doesn't ask for
+  news in between.
+- A run sends first and then reads. It reads also when the server can't take changes, such as after too many in a day.
+- An edit is merged with what another tab has just saved, by the rules of the server.
+- A goal that changes elsewhere, on another device or in another tab, drops its undo steps: undo puts a whole goal back
+  and would undo the other one's work. The user stays at the step they see, with what they typed. Only if that step is
+  gone they get to what the goal is at now; if the goal is gone, home, where the app says so.
+
+| Status                                     | When                                              |
+| ------------------------------------------ | ------------------------------------------------- |
+| "Saved"                                    | The server has everything                         |
+| "Saved on this device"                     | Something is still to be sent, or was refused     |
+| "Not saved. Your next change tries again." | Something is neither at the server nor saved here |
+| "Loading your goals…"                      | The account has never been read completely        |
+| "Nothing is saved in this view."           | Signed out, and the browser blocks storage        |
+
+### Refused changes
+
+The goal stays on the device, and while `retry` is true the change is sent again later. Unless the reason is only `busy`,
+the goal says that it is only on this device and what one can do. After the next edit it is sent again in any case.
+After `other-root` it becomes a goal of its own, under the id of
+the refused change, so that this ends the same however often it is interrupted. The user stays with it and isn't told.
+
+### Who is signed in
+
+- **The session is over** (401): everything stays, can be edited, and waits. The app says so and offers to sign in again.
+  The same account then goes on.
+- **Somebody else signs in:** the first account's goals and unsent changes stay on the device under its id, out of sight,
+  and go on when that person signs in again. The account screen lists such accounts and can remove their goals, with a
+  warning if some were never sent. An address that was deleted and signs in again is another account.
+- **Signing out** needs the server, because only it can end the session: no script can remove the cookie. Without its
+  answer nothing changes, and the app says that the user is still signed in. If some changes aren't sent, it tries that
+  first and then warns with their number. After the server's answer the goals are removed. A page that is closed in
+  between finishes signing out when it opens the next time.
+- **Deleting the account** asks first, and then for a new code if the sign-in is older than 24 hours. If the code turns
+  out to belong to another account, because this one was deleted elsewhere, nothing is deleted.
+
+### Goals from before accounts
+
+They go to the first account that signs in on that browser, and to no other. Each stays in its old place until the server
+has it, so an interruption loses nothing, and an entry remembers where it came from, so none is taken twice. One that the
+server refuses stays in both places. Signing out removes them as well, after the warning. One that can't be read is left
+alone.
 
 ## iOS
 
@@ -258,9 +327,9 @@ An account remembers the highest version of its purged marks, which is what make
 
 ## Tests
 
-- **Unit:** `shared/` (checks, merge) and the client's sync steps, in Node, with Stryker.
+- **Unit:** `shared/` (checks, merge) and the client's sync steps, in Node, with Stryker. `lib/sync.test.ts` simulates two devices and a server with random edits, lost answers and pages that are closed between writes, and checks that all end up the same with nothing lost. `FC_RUNS` and `FC_SEED` make it run longer.
 - **Server:** the Hono app with a real local D1 inside the Workers runtime, as in gruv.app. A layer of its own.
-- **Integration:** stories, with the network and the device storage mocked.
+- **Integration:** stories, with the network (`story-server.ts`) and the device storage (`story-goals.ts`) mocked.
 - **e2e:** the exported app served by `wrangler dev` with a local D1, nothing mocked. This is also the only test of `_headers` and the service worker as deployed. A test reads its sign-in code from the local Worker's terminal output (`e2e/api.ts`), the only place a code goes there, so no test-only route exists that could be deployed by mistake.
 - Apple can't be tested end to end locally, because it accepts no localhost addresses. Server tests replace the check of Apple's token; the real thing is a manual check after the first deploy.
 
@@ -276,7 +345,7 @@ Each step ends with every check passing and its own mutation testing.
 
 ## What only Benno can do
 
-Until 1 to 4 are done, a deployed Worker serves the app and answers `unavailable` for accounts.
+Until 1 to 4 are done, a deployed Worker answers `unavailable` for accounts, and the app says that signing in isn't possible.
 
 1. Create the database with `pnpm wrangler d1 create unblocked`, and put its id into `wrangler.jsonc` in place of
    `REPLACE-WITH-THE-ID-OF-YOUR-D1-DATABASE`. A local database belongs to that id: with another one it starts empty.

@@ -1,7 +1,9 @@
+import * as fc from "fast-check"
 import { expect, test } from "vitest"
 
-import type { Graph } from "./graph"
+import { liveSteps, type Graph } from "./graph"
 import { layoutMap, NODE_HEIGHT, NODE_WIDTH } from "./map-layout"
+import { anyGraph, chain, dense, layers } from "./test-graphs"
 
 const graph = (links: Record<string, string[]>): Graph => ({
   root: "goal",
@@ -112,4 +114,41 @@ test("every link has an arrow, also a second one to a shared step", () => {
     "goal-b",
     "goal-shared",
   ])
+})
+
+test("a step is one level below the lowest step it blocks, and steps are listed from the goal down", () =>
+  fc.assert(
+    fc.property(anyGraph, (g) => {
+      const open = structuredClone(g)
+      for (const id in open.nodes) open.nodes[id].d = false
+      const { nodes } = layoutMap(open)
+      const top = new Map(nodes.map((node) => [node.id, node.top]))
+      expect(nodes.map(({ id }) => id)).toEqual(liveSteps(open))
+      const level = NODE_HEIGHT + 54
+      for (const { id } of nodes) {
+        const above = nodes.filter((x) => open.nodes[x.id].n.includes(id))
+        const lowest = Math.max(
+          ...above.map((x) => x.top),
+          top.get("goal")! - level
+        )
+        expect(top.get(id)).toBe(lowest + level)
+      }
+    }),
+    { seed: 1, numRuns: 300 }
+  ))
+
+test.each([
+  ["a chain", chain()],
+  ["layers that share their blockers", layers()],
+  ["as many links as fit", dense()],
+])("the largest goals are quickly laid out: %s", (_, g) => {
+  // It runs for every letter that is typed. This counts the work, because a clock depends on the computer.
+  let reads = 0
+  for (const step of Object.values(g.nodes)) {
+    const { n } = step
+    Object.defineProperty(step, "n", { get: () => (reads++, n) })
+  }
+  const steps = Object.keys(g.nodes).length
+  expect(layoutMap(g).nodes).toHaveLength(steps)
+  expect(reads).toBeLessThan(100 * steps)
 })

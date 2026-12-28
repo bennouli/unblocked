@@ -1,18 +1,31 @@
 import { expect, test, type Page } from "@playwright/test"
 
-test("opens without a network after the first visit, and keeps working", async ({
-  page,
+import { newBrowser, newPerson, signIn } from "./api"
+
+test("opens and works without a network, and the other device gets it later", async ({
+  browser,
 }) => {
-  await page.goto("/")
+  const person = newPerson()
+  const page = await newBrowser(browser, person)
   await page.evaluate(() => navigator.serviceWorker.ready)
+  await signIn(page, person)
   await page.getByLabel("Your goal").fill("Send the invoice")
   await page.getByRole("button", { name: "Start" }).click()
+  await expect(page.getByRole("status")).toHaveText("Saved")
 
   await reloadOffline(page)
   await page.getByRole("button", { name: "Open" }).click()
   await page.getByLabel("What is stopping you").fill("Find my hours")
   await page.getByRole("button", { name: "Add", exact: true }).click()
   await expect(page.getByRole("listitem")).toHaveText(/^Find my hours/)
+  await expect(page.getByRole("status")).toHaveText("Saved on this device")
+
+  await page.context().setOffline(false)
+  await expect(page.getByRole("status")).toHaveText("Saved")
+  const other = await newBrowser(browser, person)
+  await signIn(other, person)
+  await other.getByRole("button", { name: "Open" }).click()
+  await expect(other.getByRole("listitem")).toHaveText(/^Find my hours/)
 })
 
 test("a later visit stores the page again", async ({ page }) => {
@@ -31,7 +44,7 @@ test("a later visit stores the page again", async ({ page }) => {
 
   await reloadOffline(page)
   await page.goto("/?from=a-link")
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+  await expect(page.getByLabel("Email address")).toBeVisible()
 })
 
 test("a visit to another file leaves the stored page alone", async ({
@@ -43,7 +56,7 @@ test("a visit to another file leaves the stored page alone", async ({
 
   await page.context().setOffline(true)
   await page.goto("/")
-  await expect(page.getByLabel("Your goal")).toBeVisible()
+  await expect(page.getByLabel("Email address")).toBeVisible()
 })
 
 test("an answer of the API never comes from the device", async ({ page }) => {
@@ -55,7 +68,7 @@ test("an answer of the API never comes from the device", async ({ page }) => {
   })
 
   await reloadOffline(page)
-  await expect(page.getByLabel("Your goal")).toBeVisible()
+  await expect(page.getByLabel("Email address")).toBeVisible()
   const answer = page.evaluate(() => fetch("/api/health").then((r) => r.text()))
   await expect(answer).rejects.toThrow("Failed to fetch")
 })

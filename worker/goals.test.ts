@@ -651,6 +651,31 @@ describe("a request as a whole", () => {
   })
 })
 
+describe("a request that names its account", () => {
+  const named = (id: string) => ({ "x-account": id })
+
+  test("is only for that one, whoever is signed in", async () => {
+    const on = server()
+    const [mine, theirs] = [await signIn(on), await signIn(on)]
+    const [me, them] = [(await mine.user())!.id, (await theirs.user())!.id]
+    const changes = [change("a", null, goal("Mine"))]
+    const refused = [401, { error: "not-signed-in" }]
+
+    expect(
+      await error(await mine.post(SYNC, { changes }, named(them)))
+    ).toEqual(refused)
+    expect(await error(await mine.get("/api/v1/goals", named(them)))).toEqual(
+      refused
+    )
+    for (const client of [mine, theirs])
+      expect((await readAll(client)).goals).toEqual([])
+
+    expect((await mine.post(SYNC, { changes }, named(me))).status).toBe(200)
+    const read = await mine.get("/api/v1/goals", named(me))
+    expect(await read.json()).toMatchObject({ goals: [{ id: "a" }] })
+  })
+})
+
 describe("reading page by page", () => {
   const some = (from: number, count: number) =>
     Array.from({ length: count }, (_, i) =>

@@ -10,7 +10,7 @@ import "../app/globals.css"
 import "./preview.css"
 import { resetGoals } from "../components/blocker-map/story-goals"
 
-// No story reads or writes localStorage. story-goals.ts says what the mocks do.
+// No story reads or writes localStorage, and none asks a server. story-goals.ts and story-server.ts stand in for them.
 sb.mock("../lib/goal-storage.ts")
 
 export default definePreview({

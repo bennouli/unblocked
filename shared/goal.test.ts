@@ -1,7 +1,7 @@
 import * as fc from "fast-check"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
-import { saveGoal } from "../lib/goal-storage"
+import { saveEntry } from "../lib/goal-storage"
 import * as store from "../lib/goal-store"
 import {
   linkableSteps,
@@ -290,15 +290,30 @@ describe("tidyGoal", () => {
 
 // The real store, so that this test notices when the app starts to save something else.
 vi.mock("../lib/goal-storage", () => ({
-  loadGoals: vi.fn(() => ({})),
-  saveGoal: vi.fn(),
-  onGoalsChangedElsewhere: () => () => {},
+  loadAccounts: () => ({
+    current: { id: "ann", email: "", key: "" },
+    parked: [],
+  }),
+  loadEntries: () => ({}),
+  // The store goes by what it has itself when this is blocked.
+  loadEntry: () => {
+    throw new Error("SecurityError")
+  },
+  loadCursor: () => undefined,
+  saveEntry: vi.fn(),
+  onChangedElsewhere: () => () => {},
 }))
 
 describe("what the app saves", () => {
   beforeEach(() => {
-    vi.stubGlobal("window", { scrollTo: () => {} })
-    return () => vi.unstubAllGlobals()
+    vi.stubGlobal("window", { scrollTo: () => {}, addEventListener() {} })
+    vi.stubGlobal("document", { addEventListener() {} })
+    vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")))
+    const leave = store.subscribe(() => {})
+    return () => {
+      leave()
+      vi.unstubAllGlobals()
+    }
   })
 
   type Click = { what: number; x: number; y: number }
@@ -341,7 +356,7 @@ describe("what the app saves", () => {
   }
 
   test("is accepted as it is", () => {
-    const saved = vi.mocked(saveGoal)
+    const saved = vi.mocked(saveEntry)
     const nat = fc.nat(1000)
     const clicks = fc.array(fc.record({ what: nat, x: nat, y: fc.nat(5) }), {
       maxLength: 30,
@@ -349,20 +364,21 @@ describe("what the app saves", () => {
     return fc.assert(
       fc.property(clicks, (list) => {
         store.addGoal("Goal")
-        const id = saved.mock.lastCall![0]
+        const id = saved.mock.lastCall![1]
         for (const one of list) {
-          const goal = saved.mock.lastCall![1]
+          const goal = saved.mock.lastCall![2]?.goal
           if (!goal) break // undone
           click(goal, one)
         }
-        for (const [x, goal] of saved.mock.calls) {
+        for (const [, x, entry] of saved.mock.calls) {
           expect(x).toMatch(ID_PATTERN)
+          const goal = entry?.goal
           if (!goal) continue
           const json = JSON.parse(JSON.stringify(goal))
           expect(readGoal(json)).toEqual({ ok: true, goal: json })
           expect(tidyGoal(goal)).toEqual(goal)
         }
-        expect(saved.mock.calls.every(([x]) => x === id)).toBe(true)
+        expect(saved.mock.calls.every(([, x]) => x === id)).toBe(true)
         saved.mockClear()
       }),
       { seed: 1, numRuns: 100 }

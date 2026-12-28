@@ -37,17 +37,29 @@ export function stepState(g: Graph, id: string, now: number): StepState {
   return n.w && n.w > now ? "later" : "ready"
 }
 
-/** Steps that still matter: reachable from the goal without passing a done step. */
-export function liveSteps(g: Graph) {
+/**
+ * The steps connected to the goal, each before what is in its way. Doesn't pass one that isn't `wanted`. This and the
+ * other walks visit a step once, however many ways lead to it: steps that share blockers can have more ways than
+ * anyone has time for.
+ */
+export function connectedSteps(
+  g: Graph,
+  wanted: (step: Step) => boolean = () => true
+) {
   const seen = new Set<string>()
-  const visit = (id: string) => {
-    if (seen.has(id) || !g.nodes[id] || g.nodes[id].d) return
+  const next = [g.root]
+  while (next.length) {
+    const id = next.pop()!
+    const step = g.nodes[id]
+    if (seen.has(id) || !step || !wanted(step)) continue
     seen.add(id)
-    g.nodes[id].n.forEach(visit)
+    for (let i = step.n.length - 1; i >= 0; i--) next.push(step.n[i])
   }
-  visit(g.root)
   return [...seen]
 }
+
+/** Steps that still matter: reachable from the goal without passing a done step. */
+export const liveSteps = (g: Graph) => connectedSteps(g, (step) => !step.d)
 
 export const readySteps = (g: Graph, now: number) =>
   liveSteps(g).filter((x) => stepState(g, x, now) === "ready")
@@ -57,26 +69,27 @@ export const waitingSteps = (g: Graph, now: number) =>
     .filter((x) => stepState(g, x, now) === "later")
     .sort((a, b) => g.nodes[a].w! - g.nodes[b].w!)
 
-const reaches = (g: Graph, from: string, to: string): boolean =>
-  from === to || g.nodes[from].n.some((x) => g.nodes[x] && reaches(g, x, to))
+/** The step and everything it is in the way of, directly or not. */
+function stepsAbove(g: Graph, id: string) {
+  const blocked = new Map<string, string[]>()
+  for (const x in g.nodes)
+    for (const blocker of g.nodes[x].n) {
+      const list = blocked.get(blocker)
+      if (list) list.push(x)
+      else blocked.set(blocker, [x])
+    }
+  const above = new Set([id])
+  // A set also visits what is added to it on the way.
+  for (const x of above) blocked.get(x)?.forEach((y) => above.add(y))
+  return above
+}
 
 /** Steps that can be added as a blocker of `id` without making a loop. */
-export const linkableSteps = (g: Graph, id: string) =>
-  Object.keys(g.nodes).filter(
-    (x) => !g.nodes[x].d && !g.nodes[id].n.includes(x) && !reaches(g, x, id)
+export function linkableSteps(g: Graph, id: string) {
+  const above = stepsAbove(g, id)
+  return Object.keys(g.nodes).filter(
+    (x) => !g.nodes[x].d && !g.nodes[id].n.includes(x) && !above.has(x)
   )
-
-/** Drops steps that are no longer connected to the goal. Mutates `g`. */
-export function prune(g: Graph) {
-  const seen = new Set<string>()
-  const visit = (id: string) => {
-    if (seen.has(id) || !g.nodes[id]) return
-    seen.add(id)
-    g.nodes[id].n = g.nodes[id].n.filter((x) => g.nodes[x])
-    g.nodes[id].n.forEach(visit)
-  }
-  visit(g.root)
-  for (const id in g.nodes) if (!seen.has(id)) delete g.nodes[id]
 }
 
 export const formatWhen = (ms: number) =>

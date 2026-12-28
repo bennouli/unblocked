@@ -1,10 +1,13 @@
+import * as fc from "fast-check"
 import { describe, expect, test } from "vitest"
 
+import { MAX_STEPS } from "@/shared/limits"
+
+import { anyGraph, chain, dense, layers } from "./test-graphs"
 import {
   linkableSteps,
   liveSteps,
   openBlockers,
-  prune,
   readySteps,
   stepState,
   waitingSteps,
@@ -107,13 +110,45 @@ test("linkableSteps offers no step that would make a loop, is linked already or 
   expect(linkableSteps(g, "it")).toEqual(["below", "other", "leaf"])
 })
 
-test("prune drops unconnected steps and links to missing ones", () => {
-  const g = graph({
-    goal: step(["a", "gone"]),
-    a: step([], { d: true }),
-    loose: step(["looser"]),
-    looser: step(),
-  })
-  prune(g)
-  expect(g.nodes).toEqual({ goal: step(["a"]), a: step([], { d: true }) })
+/** The rules as they read, without a thought for how long they take. */
+const plainly = {
+  live(g: Graph) {
+    const seen: string[] = []
+    const visit = (id: string) => {
+      if (seen.includes(id) || g.nodes[id].d) return
+      seen.push(id)
+      g.nodes[id].n.forEach(visit)
+    }
+    visit(g.root)
+    return seen
+  },
+  linkable(g: Graph, id: string) {
+    const reaches = (from: string): boolean =>
+      from === id || g.nodes[from].n.some(reaches)
+    return Object.keys(g.nodes).filter(
+      (x) => !g.nodes[x].d && !g.nodes[id].n.includes(x) && !reaches(x)
+    )
+  },
+}
+
+test("any goal gets the same steps in the same order as by the plain rules", () =>
+  fc.assert(
+    fc.property(anyGraph, (g) => {
+      expect(liveSteps(g)).toEqual(plainly.live(g))
+      for (const id in g.nodes)
+        expect(linkableSteps(g, id)).toEqual(plainly.linkable(g, id))
+    }),
+    { seed: 1, numRuns: 300 }
+  ))
+
+// A walk that visits a step once for every way to it would never end with the second and third.
+test.each([
+  ["a chain", chain()],
+  ["layers that share their blockers", layers()],
+  ["as many links as fit", dense()],
+])("the largest goals take no time: %s", { timeout: 1000 }, (_, g) => {
+  expect(liveSteps(g)).toHaveLength(MAX_STEPS)
+  // Everything is below this step or beside it, except the goal.
+  const { n } = g.nodes["1"]
+  expect(linkableSteps(g, "1")).toHaveLength(MAX_STEPS - 2 - n.length)
 })

@@ -11,7 +11,7 @@ export const MAX_ID_LENGTH = 64
  */
 export const MAX_TEXT_LENGTH = 1000
 
-/** Steps per goal. The app walks a goal recursively, which a chain of this length is still far from breaking. */
+/** Steps per goal. The app opens and draws a goal of this size quickly, however its steps are linked. */
 export const MAX_STEPS = 1000
 
 /** Links per step. */

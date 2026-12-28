@@ -16,6 +16,17 @@ export const Empty = meta.story()
 /** Before the saved goals are read, there is no example yet. */
 export const Loading = meta.story({ args: { loaded: false } })
 
+/** One goal that the server doesn't take, and one that it will take soon. */
+export const OnlyOnThisDevice = meta.story({
+  args: {
+    goals: {
+      large: everyStateGoal(),
+      busy: { ...doneGoal(), at: 0 },
+    },
+    refused: { large: "too-large", busy: "busy" },
+  },
+})
+
 /** The last changed goal is first. */
 export const WithGoals = meta.story({
   args: {
