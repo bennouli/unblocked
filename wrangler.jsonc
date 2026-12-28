@@ -25,8 +25,8 @@
     {
       "binding": "DB",
       "database_name": "unblocked",
-      // `pnpm wrangler d1 create unblocked` prints the real one. Only a deployment needs it.
-      "database_id": "REPLACE-WITH-THE-ID-OF-YOUR-D1-DATABASE",
+      // The live one. It is no secret. The local database belongs to this id too: with another one it starts empty.
+      "database_id": "464aa225-10a9-4795-bbc3-47840cfc31d5",
       "migrations_dir": "migrations",
     },
   ],

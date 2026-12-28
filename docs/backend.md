@@ -469,8 +469,8 @@ Each step ends with every check passing and its own mutation testing.
 
 Until 1 to 4 are done, a deployed Worker answers `unavailable` for accounts, and the app says that signing in isn't possible.
 
-1. Create the database with `pnpm wrangler d1 create unblocked`, and put its id into `wrangler.jsonc` in place of
-   `REPLACE-WITH-THE-ID-OF-YOUR-D1-DATABASE`. A local database belongs to that id: with another one it starts empty.
+1. Done: the database `unblocked` exists, and its id is in `wrangler.jsonc`. Its tables come with the migrations in 5. A
+   local database belongs to that id: with another one it starts empty.
 2. In Cloudflare's Email Service, under Email Sending, choose Onboard Domain and `unblocked.bennouli.dev`. The account needs
    the Workers Paid plan: on the free one, codes reach only addresses that were verified in the account.
 3. The address is set in `wrangler.jsonc`: `routes`, `APP_ORIGIN` and `MAIL_FROM`. Leave `LOCAL_SIGN_IN` empty. The first
