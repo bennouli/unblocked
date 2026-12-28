@@ -314,10 +314,17 @@ async function play(commands: Command[], oneTab: boolean) {
     } else if (command.do === "sync") {
       const { requests, writesLeft } = command
       if (writesLeft !== undefined) on.tabs[i].tab.writesLeft = writesLeft
-      await on.sync(
+      const ended = await on.sync(
         i,
         oneTab ? requests.map((x) => ({ ...x, other: [] })) : requests
       )
+      // Nobody can count on another run, so one that is done has sent everything. Except what the user did meanwhile,
+      // and with two tabs one may not have heard yet what the other one sent.
+      const { device } = on.tabs[i]
+      const { current } = device.accounts()
+      const isQuiet = requests.every((x) => !x.meanwhile.length)
+      if (ended === "done" && oneTab && isQuiet && current && !current.ended)
+        expect(device.unsentOf(current.id)).toBe(0)
       if (writesLeft !== undefined) on.reload(i)
     } else if (command.do === "hear") on.hear(i)
     else if (command.do === "reload") on.reload(i)

@@ -40,6 +40,7 @@ export async function runSync(
   if (!at) return "done"
 
   let ended: Ended = "done"
+  /** Goals that this run has nothing more to send of. */
   const tried = new Set<string>()
   for (;;) {
     const changes = device.outbox(at, tried)
@@ -48,6 +49,15 @@ export async function runSync(
     const reply = await server.syncGoals(at.id, changes)
     if (reply.ok) {
       device.settle(at, changes, reply.value)
+      // The user may have gone on with a goal since this change was made, for example while offline. Then there is another
+      // one to send now. After a refusal that is worth repeating as it is, the next run does that.
+      const settled = new Set(
+        reply.value
+          .filter((x) => x.status === "ok" || !x.retry)
+          .map(({ id }) => id)
+      )
+      for (const { id, goalId } of changes)
+        if (settled.has(id)) tried.delete(goalId)
       if (reply.value.some((x) => x.status === "refused" && x.retry))
         ended = "retry"
     } else {
