@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test"
 
-// Tests of the production build in a real browser, with nothing mocked. Run them with `pnpm test:e2e`, which builds
+// Tests of the exported app in a real browser, served by the local Worker, with nothing mocked. Run them with `pnpm test:e2e`, which builds
 // first. The screenshot tests have a config of their own, playwright-storybook.config.ts.
 
 const ORIGIN = "http://localhost:3107"
@@ -16,10 +16,12 @@ export default defineConfig({
     : [["list"]],
   use: { baseURL: ORIGIN, trace: "on-first-retry" },
   webServer: {
-    command: "pnpm start --port 3107",
+    command: "sh scripts/e2e-server.sh 3107",
     url: ORIGIN,
     // Never a server that was already there: it could run another build.
     reuseExistingServer: false,
+    // Lets the script remove its folder.
+    gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
   },
   projects: [{ name: "chromium", use: devices["Desktop Chrome"] }],
 })

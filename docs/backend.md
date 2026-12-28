@@ -1,6 +1,6 @@
 # Backend and accounts
 
-Status: design, not built yet.
+Status: step 1 of the order of work is built, the rest is design.
 
 ## Decided by Benno (2026-12-28)
 
@@ -23,7 +23,10 @@ Everything below follows from that, but is Claude's proposal. Building the iOS a
 
 - Static export doesn't support `cacheComponents` and `partialPrefetching`, so both go. The page is prerendered either way.
 - `app/manifest.ts` needs `dynamic = "force-static"`.
-- The service worker is served from `/_next/static/` with scope `/`. `next start` adds the `Service-Worker-Allowed: /` header it needs; on Cloudflare a `_headers` file has to. It must never store or answer `/api` requests.
+- The service worker is served from `/_next/static/` with scope `/`. `next start` adds the `Service-Worker-Allowed: /` header it needs; on Cloudflare a `_headers` file (`public/_headers`) has to. It must never store or answer `/api` requests.
+- A path that is a file never runs the Worker; every other path does. So `/api` needs no `run_worker_first`, but it does need the flag `assets_navigation_has_no_effect`: without it a browser that navigates to `/api`, as after signing in with Apple, gets the 404 page.
+- `run_worker_first` for `/api/*`, as in gruv.app, would keep unknown paths from the Worker. But `_headers` also applies to 404 answers, so a browser could then keep the 404 page for a year in place of a hashed file that is missing during a deployment. The Worker answers those with `no-store`.
+- There is no full Content-Security-Policy yet, only `frame-ancestors`. Next puts inline scripts in the page, whose hashes would have to be added after every build.
 - In development, `next dev` passes `/api` on to `wrangler dev`, so the browser sees one origin.
 
 ## Accounts

@@ -5,11 +5,12 @@ until you reach steps you could do today, then do one while the rest is hidden.
 
 ```sh
 pnpm install
-pnpm dev     # http://localhost:3000
-pnpm build
+pnpm dev     # http://localhost:3000, with the Worker for /api on port 8787
+pnpm build   # the web app as static files, in out/
+pnpm start   # the build as deployed, on http://localhost:8787
 pnpm lint
 pnpm format                   # Prettier; `pnpm format:check` only checks
-pnpm test    # unit and integration tests
+pnpm test    # unit, server and integration tests
 ```
 
 - `lib/graph.ts`: the rules (what is blocked, ready, waiting)
@@ -17,6 +18,8 @@ pnpm test    # unit and integration tests
 - `lib/goal-store.ts`: app state, undo and every action
 - `lib/goal-storage.ts`: saving, currently to this browser's localStorage
 - `app/manifest.ts`, `lib/service-worker.js`: the installable app, see below
+- `worker/`: the server, a Cloudflare Worker that answers `/api`; `wrangler.jsonc` configures it
+- `public/_headers`: the response headers of the static files
 - `components/blocker-map/`: the screens
 - `components/ui/`: shadcn/ui components, restyled
 - `index.html`: the original prototype
@@ -25,9 +28,23 @@ pnpm test    # unit and integration tests
 
 The app can be installed, and after the first visit it opens without a network. The service worker always asks the
 network first and falls back to the page it stored, so an update shows on the next visit. It needs HTTPS or localhost,
-and only runs in a production build: `pnpm build && pnpm start`.
+and only runs in a production build: `pnpm build && pnpm start`. It leaves `/api` alone.
 
 The icons in `app/` and `public/` are all drawn from `app/icon.svg`. Export the PNGs again when you change it.
+
+## Server
+
+One Cloudflare Worker serves everything: the files in `out/`, and `/api` with the Hono app in `worker/`. The plan for
+accounts and sync is `docs/backend.md`.
+
+`pnpm dev` starts `next dev` and `wrangler dev` together and stops both. `next dev` passes `/api` on to the Worker, so the
+browser sees one origin.
+
+```sh
+pnpm wrangler           # Wrangler without its telemetry; use this instead of `pnpm exec wrangler`
+pnpm types:worker       # writes worker/bindings.d.ts, after a change to wrangler.jsonc
+pnpm typecheck:worker   # `pnpm build` checks the types of everything else
+```
 
 ## Storybook
 
@@ -48,9 +65,11 @@ Stories never touch localStorage: `.storybook/preview.tsx` mocks `lib/goal-stora
 ```sh
 pnpm test:unit                # lib/*.test.ts, in Node
 pnpm test:integration         # the play functions of the stories, in Chromium
-pnpm test:e2e                 # e2e/, against a production build on port 3107
+pnpm test:server              # worker/**/*.test.ts, in the Workers runtime
+pnpm test:e2e                 # e2e/, against a build served by the local Worker on port 3107
 pnpm test:visual              # screenshots of every story, in Docker
 pnpm test:mutation            # do the unit tests notice changes to the code they cover?
+pnpm test:mutation:server     # the same for the server tests and worker/
 ```
 
 `pnpm test:mutation --mutate lib/graph.ts` checks one file. The report is `reports/mutation/mutation.html`. Stryker can't

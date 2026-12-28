@@ -17,6 +17,8 @@ const config = {
     "e2e",
     "public",
     "visual",
+    "worker",
+    "out",
     "storybook-static",
     "test-results",
     "playwright-report",

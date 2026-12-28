@@ -14,6 +14,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Written by wrangler:
+    ".wrangler/**",
+    "worker/bindings.d.ts",
     // Written by Storybook, Playwright and Stryker:
     "storybook-static/**",
     "test-results/**",

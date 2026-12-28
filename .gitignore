@@ -27,6 +27,10 @@ debug-storybook.log
 # production
 /build
 
+# wrangler
+/.wrangler/
+.dev.vars*
+
 # misc
 .DS_Store
 *.pem

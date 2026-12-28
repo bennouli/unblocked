@@ -6,6 +6,7 @@ export default defineConfig({
   test: {
     projects: [
       "./vitest.unit.config.mts",
+      "./vitest.server.config.mts",
       {
         plugins: [
           storybookTest({

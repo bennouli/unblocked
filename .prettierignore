@@ -6,6 +6,7 @@ index.html
 # Generated
 pnpm-lock.yaml
 .storybook/storybook.lock
+worker/bindings.d.ts
 
 # Personal Claude Code settings
 .claude

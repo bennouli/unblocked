@@ -12,16 +12,18 @@ A blocker map for one goal at a time. See `README.md` for commands and where thi
 - Keep `lib/graph.ts` and `lib/map-layout.ts` free of React, storage and clock reads. Pass `now` in.
 - Change goals only through the actions in `lib/goal-store.ts`, so that undo and saving keep working. Only `lib/goal-storage.ts` touches localStorage.
 - Render times from the store's `now`, not `Date.now()`. The page is prerendered, so reading the clock during render breaks hydration.
+- The web app is a static export: nothing in `app/` runs on a server. Server code goes in `worker/`, which has the types of the Workers runtime, not of a browser. After a change to `wrangler.jsonc`, run `pnpm types:worker`.
 - `index.html` is the original prototype, kept as the reference for behaviour and look. Don't edit it.
-- Use pnpm. Format with `pnpm format`. Run `pnpm lint`, `pnpm format:check`, `pnpm build`, `pnpm test`, `pnpm test:e2e` and `pnpm test:visual` before calling a change done.
+- Use pnpm. Format with `pnpm format`. Run `pnpm lint`, `pnpm format:check`, `pnpm typecheck:worker`, `pnpm build`, `pnpm test`, `pnpm test:e2e` and `pnpm test:visual` before calling a change done.
 
 ## Testing
 
-Write tests alongside every feature, at three layers:
+Write tests alongside every feature, at four layers:
 
 - Unit: pure logic in isolation, no rendering, no I/O.
 - Integration: several real units together (component + store/hooks), with persistence (`lib/goal-storage.ts`) mocked.
-- e2e: the real app in a browser against a production build with real localStorage, no mocks.
+- Server: the Worker's Hono app (`worker/`) inside the Workers runtime, with its real local bindings.
+- e2e: the exported app in a browser, served by the local Worker (`wrangler dev`), with real localStorage, no mocks. Also the only test of `public/_headers` and of the service worker as deployed.
 
 You decide which layer fits each behavior. Rules:
 
@@ -36,11 +38,13 @@ Setup:
 - Visual: the Playwright screenshot tests on Storybook stories. For any visual state (variants, disabled, error), add a story; never assert on classes or props. Write baselines only with `pnpm test:visual:update`, never with Playwright on the host, and look at the PNGs you rewrote.
 - Integration: Storybook stories with a `play` function, using `storybook/test`. Mock persistence at the story level: start from `seedGoals` in `components/blocker-map/story-goals.ts`, and override `loadGoals` or `saveGoal` with `mocked()` for failures.
 - Unit: Vitest, pure logic only, next to the module (`lib/graph.test.ts`).
+- Server: Vitest with `@cloudflare/vitest-plugin`, next to the module (`worker/app.test.ts`), with `vitest.server.config.mts`. The files in `out/` are only there after a build: what depends on them is for e2e.
 - e2e: Playwright against the running app, in `e2e/`, with `playwright-e2e.config.ts`, separate from the screenshot tests.
 
 Mutation testing:
 
 - Modules with unit tests: `pnpm test:mutation --mutate lib/graph.ts` (comma-separated files; without arguments it covers the files in `stryker.config.mjs`, so add new modules there). Stryker mutates a copy, never the source.
+- The Worker: `pnpm test:mutation:server`, which covers all of `worker/`.
 - Everything else, by hand: Stryker doesn't support Vitest's browser mode. Copy the repo to a temporary folder. There, change one condition, value or call at a time and run the layer that covers it. For a layout fix, undo the fix and check that `pnpm test:visual` fails.
 - For each mutant that survives, add a test at the right layer if it shows missing observable behavior. Otherwise say why it's equivalent or not worth a test. Never write a test that only pins down implementation to raise the score.
 - Never leave a mutant in the source: compare it with a copy at the end.

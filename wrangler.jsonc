@@ -1,0 +1,20 @@
+{
+  // One Worker: Cloudflare serves the exported app (out/), and the Worker answers /api.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "unblocked",
+  "main": "worker/index.ts",
+  // The newest date that the installed runtime knows.
+  "compatibility_date": "2026-12-17",
+  // A path without a file always reaches the Worker, also when a browser navigates to it: /api has none.
+  "compatibility_flags": ["assets_navigation_has_no_effect"],
+  // Wrangler sends its first event before it reads this. The "wrangler" script in package.json stops that one too.
+  "send_metrics": false,
+  "assets": {
+    "directory": "out",
+    "binding": "ASSETS",
+    // The exported 404.html, with status 404.
+    "not_found_handling": "404-page",
+  },
+  // Only for `wrangler dev`. In development, next.config.ts passes /api on to this port.
+  "dev": { "ip": "127.0.0.1", "port": 8787 },
+}

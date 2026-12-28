@@ -34,6 +34,32 @@ test("a later visit stores the page again", async ({ page }) => {
   await expect(page.getByText("Saved", { exact: true })).toBeVisible()
 })
 
+test("a visit to another file leaves the stored page alone", async ({
+  page,
+}) => {
+  await page.goto("/")
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await page.goto("/icon.svg", { waitUntil: "networkidle" })
+
+  await page.context().setOffline(true)
+  await page.goto("/")
+  await expect(page.getByLabel("Your goal")).toBeVisible()
+})
+
+test("an answer of the API never comes from the device", async ({ page }) => {
+  await page.goto("/")
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready
+    const [name] = await caches.keys()
+    await (await caches.open(name)).put("/api/health", new Response("old"))
+  })
+
+  await reloadOffline(page)
+  await expect(page.getByLabel("Your goal")).toBeVisible()
+  const answer = page.evaluate(() => fetch("/api/health").then((r) => r.text()))
+  await expect(answer).rejects.toThrow("Failed to fetch")
+})
+
 async function reloadOffline(page: Page) {
   // Without the browser's own cache, which would hide a file that the service worker did not store.
   const devtools = await page.context().newCDPSession(page)

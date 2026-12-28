@@ -1,0 +1,17 @@
+# Response headers of the static files, for Cloudflare. Answers of the Worker (worker/) don't get these.
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Content-Security-Policy: frame-ancestors 'none'
+
+# Their names change with their contents. Not all of /_next/static: the service worker keeps its name.
+/_next/static/chunks/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/_next/static/media/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Lets it control every page, not just those next to its file.
+/_next/static/service-worker/*
+  Service-Worker-Allowed: /
