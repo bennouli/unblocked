@@ -5,6 +5,11 @@
   "main": "worker/index.ts",
   // The newest date that the installed runtime knows.
   "compatibility_date": "2026-12-17",
+  // The app has one address. Under any other, accounts wouldn't work (worker/site.ts). If it ever changes, APP_ORIGIN and
+  // MAIL_FROM below change with it.
+  "routes": [{ "pattern": "unblocked.bennouli.dev", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
   // A path without a file always reaches the Worker, also when a browser navigates to it: /api has none.
   "compatibility_flags": ["assets_navigation_has_no_effect"],
   // Wrangler sends its first event before it reads this. The "wrangler" script in package.json stops that one too.
@@ -38,11 +43,11 @@
   // The daily cleanup (worker/cleanup.ts).
   "triggers": { "crons": ["23 3 * * *"] },
   "vars": {
-    // Where the deployed app is, such as "https://" and its domain, without a slash after it. While this or the next is
-    // empty, a deployed Worker has no accounts.
-    "APP_ORIGIN": "",
+    // Where the deployed app is: "https://" and its domain, without a slash after it. Without this or the next, a deployed
+    // Worker has no accounts.
+    "APP_ORIGIN": "https://unblocked.bennouli.dev",
     // Who the mails with the sign-in codes are from: an address of a domain that Cloudflare may send mail for.
-    "MAIL_FROM": "",
+    "MAIL_FROM": "signin@unblocked.bennouli.dev",
     // For signing in with Apple, together with the secret APPLE_PRIVATE_KEY: docs/backend.md says where to find them. While
     // one is missing, there is only signing in by email.
     "APPLE_TEAM_ID": "",
@@ -56,6 +61,6 @@
   // Not in this list: APPLE_PRIVATE_KEY, because a deployment without it is fine. Its type is in worker/secrets.d.ts.
   "secrets": { "required": ["BETTER_AUTH_SECRET"] },
   // Only for `wrangler dev`. In development, next.config.ts passes /api on to this port. Without the host, the Worker
-  // would see requests to the domain of the first route here, once there is one, and take them for deployed ones.
+  // would see requests to the domain of the first route here, and take them for deployed ones.
   "dev": { "ip": "127.0.0.1", "port": 8787, "host": "localhost" },
 }

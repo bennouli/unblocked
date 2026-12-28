@@ -9,6 +9,7 @@ Status: everything here is built, except the iOS app. Nothing has run on Cloudfl
 - Editing works offline and syncs later, on the web and on iOS.
 - Sign-in is by a six-digit email code or with Apple.
 - One Cloudflare Worker serves the static Next.js build and answers `/api` with Hono. Data is in D1.
+- It is at `unblocked.bennouli.dev`, for now.
 - An iOS app will use the same API.
 
 Everything below follows from that, but is Claude's proposal.
@@ -470,9 +471,13 @@ Until 1 to 4 are done, a deployed Worker answers `unavailable` for accounts, and
 
 1. Create the database with `pnpm wrangler d1 create unblocked`, and put its id into `wrangler.jsonc` in place of
    `REPLACE-WITH-THE-ID-OF-YOUR-D1-DATABASE`. A local database belongs to that id: with another one it starts empty.
-2. Choose the domain, and set up sending mail for it in Cloudflare (Email Service).
-3. In `wrangler.jsonc`, set `APP_ORIGIN` (`https://` and the domain, nothing after it) and `MAIL_FROM` (an address that
-   may send), and add the domain under `routes`. Leave `LOCAL_SIGN_IN` empty.
+2. In Cloudflare's Email Service, under Email Sending, choose Onboard Domain and `unblocked.bennouli.dev`. The account needs
+   the Workers Paid plan: on the free one, codes reach only addresses that were verified in the account.
+3. The address is set in `wrangler.jsonc`: `routes`, `APP_ORIGIN` and `MAIL_FROM`. Leave `LOCAL_SIGN_IN` empty. The first
+   deploy makes the DNS record and the certificate. `bennouli.dev` has a catch-all for its subdomains; if its "Page not
+   found" still shows after that, a Worker route such as `*.bennouli.dev/*` comes first. Then add the route
+   `unblocked.bennouli.dev/*` without a Worker, in the dashboard.
+   Another address later signs everybody out, leaves behind what a device hasn't sent, and has to be changed at Apple too.
 4. Set the secret, at least 32 random characters: `openssl rand -base64 48 | pnpm wrangler secret put BETTER_AUTH_SECRET`.
    Another secret later signs everybody out.
 5. Before every deploy: `pnpm wrangler d1 migrations apply DB --remote`, `pnpm build`, then `pnpm wrangler deploy`.
@@ -488,8 +493,7 @@ In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/re
 2. **Services ID:** Identifiers, +, Services IDs. An identifier of its own, such as `com.example.unblocked.web`. Its
    description is what people read at Apple when they sign in on the web. It goes into `APPLE_SERVICES_ID`.
 3. **Domain and return URL:** open the Services ID, tick "Sign in with Apple", Configure. Primary App ID: the one from 1.
-   Domain: that of `APP_ORIGIN` without `https://`. Return URL: `APP_ORIGIN` followed by `/api/auth/callback/apple`,
-   exactly. Then Continue and Save.
+   Domain: `unblocked.bennouli.dev`. Return URL: `https://unblocked.bennouli.dev/api/auth/callback/apple`, exactly. Then Continue and Save.
 4. **Key:** Keys, +, tick "Sign in with Apple", Configure, the App ID from 1, Register. Download `AuthKey_….p8`: that works
    only once. The Key ID goes into `APPLE_KEY_ID`.
 5. **Team ID:** under Membership details. It goes into `APPLE_TEAM_ID`.
@@ -499,7 +503,7 @@ In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/re
 8. **Mail to hidden addresses:** Services, Sign in with Apple for Email Communication, Configure. Add the domain and the
    address of `MAIL_FROM`. The domain needs an SPF record that covers Cloudflare's mail service. Without this, codes to
    addresses from "Hide My Email" don't arrive, and those people can sign in only with Apple.
-9. Deploy as in 5 above; the migration `0004` has to be applied. `https://<domain>/api/v1/config` must say `"apple": true`.
+9. Deploy as in 5 above; the migration `0004` has to be applied. `https://unblocked.bennouli.dev/api/v1/config` must say `"apple": true`.
    If it doesn't, one of the five values is missing or has the wrong form. It says so also with a key that is broken or
    isn't the one of that Key ID: only signing in shows that, and the log then has `AppleError` or `invalid_client`.
 
