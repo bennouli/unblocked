@@ -33,7 +33,6 @@ pnpm openapi # writes docs/openapi.json, after a change to shared/protocol.ts or
 - `public/_headers`: the response headers of the static files
 - `components/blocker-map/`: the screens
 - `components/ui/`: shadcn/ui components, restyled
-- `index.html`: the original prototype
 
 ## Installable app
 

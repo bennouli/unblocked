@@ -19,7 +19,6 @@ A blocker map for one goal at a time. See `README.md` for commands and where thi
 - `POST /api/auth/callback/apple` passes the origin check, so it only redirects. Work belongs in the `GET` after it, which checks the `state`.
 - Every query on an account's data is limited to the user of the session, and every value in it is bound. Never log an email address, code, token, cookie or goal, or an error's own words from a deployed Worker.
 - Never edit a migration that has been committed; add one. `scripts/auth-schema.ts` writes those for Better Auth's tables.
-- `index.html` is the original prototype, kept as the reference for behaviour and look. Don't edit it.
 - Use pnpm. Format with `pnpm format`. Run `pnpm lint`, `pnpm format:check`, `pnpm typecheck:worker`, `pnpm build`, `pnpm test`, `pnpm test:e2e` and `pnpm test:visual` before calling a change done.
 
 ## Testing
