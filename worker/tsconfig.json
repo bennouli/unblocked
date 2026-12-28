@@ -13,5 +13,7 @@
     "strict": true,
     "noEmit": true
   },
-  "include": ["."]
+  // shared/ also has to do without the types of a browser. Its tests run in Node.
+  "include": [".", "../shared"],
+  "exclude": ["../shared/**/*.test.ts"]
 }

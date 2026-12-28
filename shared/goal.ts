@@ -1,0 +1,170 @@
+// Rules about a goal that a schema can't express, and the clean-up that makes a saved goal follow them.
+// No zod here, so that the web app can use this without loading it. Nothing here is recursive: a goal from
+// outside must not be able to overflow the stack.
+
+import type { Goal, Step } from "../lib/graph"
+import {
+  MAX_GOAL_BYTES,
+  MAX_ID_LENGTH,
+  MAX_LINKS,
+  MAX_STEPS,
+  MAX_TEXT_LENGTH,
+  MAX_TIME,
+} from "./limits"
+
+/**
+ * The format of every id: `newId()` and lower-case UUIDs meet it. No name that every JavaScript object has, such
+ * as `__proto__` or `toString`, does; `constructor` is the only one that needs naming.
+ */
+export const ID_PATTERN = new RegExp(
+  `^(?!constructor$)[0-9a-z-]{1,${MAX_ID_LENGTH}}$`
+)
+
+/** Half of a character that takes two UTF-16 units. UTF-8 has no form for it, and Swift refuses to read one. */
+const HALF_CHARACTER = /[\uD800-\uDFFF]/gu
+
+export const isWellFormed = (text: string) => text.search(HALF_CHARACTER) === -1
+
+/** Every id that can be reached from `from`, itself included, nearest first. */
+export function reach(
+  from: string,
+  next: (id: string) => Iterable<string>
+): Set<string> {
+  const seen = new Set([from])
+  // A set also visits what is added to it on the way.
+  for (const id of seen) for (const x of next(id)) seen.add(x)
+  return seen
+}
+
+/** The size of a goal as the server stores it: the UTF-8 bytes of its JSON. */
+export function goalBytes(goal: Goal) {
+  let bytes = 0
+  // By code point. JSON.stringify leaves no half characters.
+  for (const char of JSON.stringify(goal)) {
+    const code = char.codePointAt(0)!
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4
+  }
+  return bytes
+}
+
+/** Whether following the links ever leads back to the same step. Expects links to existing steps only. */
+function hasLoop({ nodes }: Goal) {
+  // Takes away steps that nothing (left) links to. The steps of a loop always have a link to them.
+  const links = new Map(Object.keys(nodes).map((id) => [id, 0]))
+  for (const id in nodes)
+    for (const x of nodes[id].n) links.set(x, links.get(x)! + 1)
+  const free = [...links.keys()].filter((id) => !links.get(id))
+  for (const id of free)
+    for (const x of nodes[id].n) {
+      links.set(x, links.get(x)! - 1)
+      if (!links.get(x)) free.push(x)
+    }
+  return free.length < links.size
+}
+
+/**
+ * What is wrong with a goal of the right shape: it contradicts itself (`invalid`), or it is over a limit
+ * (`too-large`). Steps that nothing links to are allowed; the app drops them with its next change.
+ */
+export function goalProblem(goal: Goal): "invalid" | "too-large" | null {
+  const { root, nodes, doing } = goal
+  const exists = (id: string) => Object.hasOwn(nodes, id)
+  const steps = Object.values(nodes)
+  if (
+    !exists(root) ||
+    (doing !== null && !exists(doing)) ||
+    steps.some(({ n }) => new Set(n).size < n.length || !n.every(exists)) ||
+    hasLoop(goal)
+  )
+    return "invalid"
+  if (
+    steps.length > MAX_STEPS ||
+    steps.some(
+      ({ t, n }) => n.length > MAX_LINKS || [...t].length > MAX_TEXT_LENGTH
+    ) ||
+    goalBytes(goal) > MAX_GOAL_BYTES
+  )
+    return "too-large"
+  return null
+}
+
+const sameList = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((x, i) => x === b[i])
+
+const sameStep = (a: Step, b: Step | undefined) =>
+  b !== undefined &&
+  a.t === b.t &&
+  a.a === b.a &&
+  a.d === b.d &&
+  a.w === b.w &&
+  sameList(a.n, b.n)
+
+/** Whether two goals have the same content. The order of the steps means nothing: other languages don't keep it. */
+export function sameGoal(a: Goal | null, b: Goal | null) {
+  if (!a || !b) return a === b
+  const ids = Object.keys(a.nodes)
+  return (
+    a.root === b.root &&
+    a.doing === b.doing &&
+    a.at === b.at &&
+    a.stuck.blocker === b.stuck.blocker &&
+    a.stuck.start === b.stuck.start &&
+    ids.length === Object.keys(b.nodes).length &&
+    ids.every((id) => sameStep(a.nodes[id], b.nodes[id]))
+  )
+}
+
+const isTime = (ms: number | undefined): ms is number =>
+  Number.isInteger(ms) && ms! >= 0 && ms! <= MAX_TIME
+
+const tidyText = (t: string) =>
+  [...t.replace(HALF_CHARACTER, "\uFFFD")].slice(0, MAX_TEXT_LENGTH).join("")
+
+/**
+ * The links of the steps that are connected to the goal, without repeated ones, ones to missing steps and ones
+ * that lead back to a step they come from.
+ */
+function tidyLinks({ root, nodes }: Goal) {
+  const links = new Map<string, string[]>([[root, []]])
+  // The steps from the goal to where the walk is, each with the links still to follow.
+  const path = [{ id: root, rest: [...nodes[root].n] }]
+  const onPath = new Set([root])
+  while (path.length) {
+    const { id, rest } = path.at(-1)!
+    const x = rest.shift()
+    if (x === undefined) {
+      path.pop()
+      onPath.delete(id)
+    } else if (Object.hasOwn(nodes, x) && !onPath.has(x)) {
+      const kept = links.get(id)!
+      if (!kept.includes(x)) kept.push(x)
+      if (links.has(x)) continue
+      links.set(x, [])
+      path.push({ id: x, rest: [...nodes[x].n] })
+      onPath.add(x)
+    }
+  }
+  return links
+}
+
+/**
+ * Makes a goal that the app saved one that the server accepts, unless it is over a limit on size. Run it before
+ * sending a goal; it changes nothing about a goal that is fine. It repairs what the app doesn't look at: a `doing`
+ * or a link whose step is gone, steps that nothing links to, half characters, times that are none.
+ */
+export function tidyGoal(goal: Goal): Goal {
+  const links = tidyLinks(goal)
+  const nodes: Goal["nodes"] = {}
+  for (const [id, { t, a, d, w }] of Object.entries(goal.nodes)) {
+    const n = links.get(id)
+    if (n) nodes[id] = { t: tidyText(t), n, a, d, ...(isTime(w) && { w }) }
+  }
+  const { root, doing, stuck, at } = goal
+  return {
+    root,
+    nodes,
+    doing: doing !== null && links.has(doing) ? doing : null,
+    stuck: { blocker: stuck.blocker, start: stuck.start },
+    at: isTime(at) ? at : 0,
+  }
+}

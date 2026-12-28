@@ -18,6 +18,8 @@ pnpm test    # unit, server and integration tests
 - `lib/goal-store.ts`: app state, undo and every action
 - `lib/goal-storage.ts`: saving, currently to this browser's localStorage
 - `app/manifest.ts`, `lib/service-worker.js`: the installable app, see below
+- `shared/`: what the server and the app both need for sync: goal checks, request shapes, limits, the merge. Only
+  `protocol.ts` uses zod
 - `worker/`: the server, a Cloudflare Worker that answers `/api`; `wrangler.jsonc` configures it
 - `public/_headers`: the response headers of the static files
 - `components/blocker-map/`: the screens
@@ -63,7 +65,7 @@ Stories never touch localStorage: `.storybook/preview.tsx` mocks `lib/goal-stora
 `AGENTS.md` says which layer a test belongs in.
 
 ```sh
-pnpm test:unit                # lib/*.test.ts, in Node
+pnpm test:unit                # lib/ and shared/, in Node
 pnpm test:integration         # the play functions of the stories, in Chromium
 pnpm test:server              # worker/**/*.test.ts, in the Workers runtime
 pnpm test:e2e                 # e2e/, against a build served by the local Worker on port 3107

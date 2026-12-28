@@ -1,6 +1,6 @@
 # Backend and accounts
 
-Status: step 1 of the order of work is built, the rest is design.
+Status: steps 1 and 2 of the order of work are built, the rest is design.
 
 ## Decided by Benno (2026-12-28)
 
@@ -42,7 +42,15 @@ Better Auth on D1, following gruv.app's `worker/`: code hashes instead of codes 
 
 ## Goals
 
-A goal is stored whole, as the JSON the app already uses (`Goal` in `lib/graph.ts`). The server checks every goal it is sent: known fields only, the root exists, links point to steps that exist, no loops, and limits on size, steps and text length.
+A goal is stored whole, as the JSON the app already uses (`Goal` in `lib/graph.ts`). The server checks every goal it is sent: known fields only, the root exists, links point to steps that exist, no loops, and limits on size, steps and text length. The checks are in
+`shared/protocol.ts` and `shared/goal.ts`, the limits with their reasons in `shared/limits.ts`.
+
+- Ids are 1 to 64 lower-case letters, digits and hyphens. Swift writes UUIDs in upper case, so it has to change them.
+- Texts are measured in Unicode code points, because JavaScript, Swift, SQLite and JSON Schema can all count those.
+- Goals are compared by content. The order of the steps means nothing, the order of a step's links does.
+- The app doesn't look at everything the server checks, such as a `doing` whose step is gone. So a client runs
+  `tidyGoal` on a goal before it sends it, and keeps the result as its own.
+- A goal goes into SQL as a bound value: a statement holds only 100 KB.
 
 Each account has a counter. Every accepted write raises it and gives the goal that number as its `version`.
 
@@ -67,7 +75,24 @@ A list of changes, each answered on its own:
 }
 ```
 
-Each answer holds the goal as it is now with its version, or why the change was refused.
+Each answer holds the goal as it is now with its version, or why the change was refused:
+
+| Reason            | Meaning                                                           | `retry` |
+| ----------------- | ----------------------------------------------------------------- | ------- |
+| `invalid`         | The change or one of its goals breaks a rule                      | `false` |
+| `too-large`       | The goal is over a limit                                          | `false` |
+| `other-root`      | The account has a different goal under this id                    | `false` |
+| `merge-too-large` | Merged with what another device changed, the goal is over a limit | `true`  |
+| `account-full`    | Too many goals, or too large together                             | `true`  |
+| `busy`            | Other requests kept changing the goal                             | `true`  |
+
+`retry` says whether the same change may be accepted later. It is in the answer, so that a client also knows what to do
+with a reason that was added after it was built. A refused change has no effect and isn't remembered. The client keeps
+its goal and goes on from the same `base`; a further edit makes a new change with a new `id`. After `other-root` it can
+send its goal as a new one, under a new id.
+
+A request fails as a whole, with `{ "error": "<code>" }`, when it isn't a list of changes, has too many, or has two for
+one goal. It is worth repeating as it is only after status 429 or 5xx, or without an answer.
 
 A client has at most one change per goal on its way:
 
@@ -81,12 +106,26 @@ A client has at most one change per goal on its way:
 The server merges, so that no client has to. If the stored goal equals `base`, the change is stored as it is. Otherwise a three-way merge of base, stored and sent goal, step by step and field by field:
 
 - Changed on one side: that change is kept. Changed on both: the later request wins, for that field only.
-- Blocker links merge as a set. A link that would close a loop is left out.
-- A step deleted on one side and changed on the other stays.
-- A goal deleted on one side and changed on the other stays.
-- Counters (`stuck`) add up what each side added.
+- Blocker links merge as a set: stored ones first, then sent ones. A side has a say about a link only if it has both
+  steps; otherwise the link went with the step, and comes back with it.
+- A link that would close a loop is left out. That is always a sent one, and of those the one further from the goal.
+- A step deleted on one side and changed on the other stays. Changed means: its text, answer, done, time or links, a new
+  link to it, or that it was started. A link that went with a deleted step is not a change.
+- If every step above it was deleted, the nearest ones come back with it, but not the steps beside it.
+- A step that both sides still have never disappears, even if each took away or deleted what the other one kept it by. It
+  gets the link back that it had, stored before sent. If it had none, or that would close a loop, the goal itself links
+  to it.
+- A goal deleted on one side and changed on the other stays, as the side that changed it has it.
+- Counters (`stuck`) add up what each side added. Undo can lower them, but not below 0.
+- `doing`: like any field, but a step that is done is not being done. Then it is the stored one, or none.
+- `at`: the later one.
+- The same new goal from two devices (`base` is null) merges by the same rules: nothing was deleted, so all steps of both
+  stay.
+- The root of a goal never changes. If it differs, these are two goals under one id: `other-root`.
 
-The result passes the same checks as any goal.
+The result passes the same checks as any goal. If it is over a limit, nothing is stored: `merge-too-large`.
+
+The merge is `shared/merge.ts`. `shared/merge.vectors.json` has its cases as data, for other clients.
 
 ## On the device
 

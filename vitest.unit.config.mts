@@ -5,7 +5,7 @@ export default defineConfig({
   resolve: { alias: { "@": import.meta.dirname } },
   test: {
     name: "unit",
-    include: ["lib/**/*.test.ts"],
+    include: ["{lib,shared}/**/*.test.ts"],
     environment: "node",
   },
 })

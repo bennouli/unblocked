@@ -8,7 +8,15 @@ const config = {
   // Named, because pnpm keeps Stryker from finding its own plugins.
   plugins: ["@stryker-mutator/vitest-runner"],
   vitest: { configFile: "vitest.unit.config.mts" },
-  mutate: ["lib/graph.ts", "lib/map-layout.ts", "lib/page-assets.ts"],
+  mutate: [
+    "lib/graph.ts",
+    "lib/map-layout.ts",
+    "lib/page-assets.ts",
+    "shared/goal.ts",
+    "shared/limits.ts",
+    "shared/merge.ts",
+    "shared/protocol.ts",
+  ],
   // Not needed to run the unit tests, so not copied.
   ignorePatterns: [
     ".*",
