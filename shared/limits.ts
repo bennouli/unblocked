@@ -35,6 +35,12 @@ export const MAX_CHANGES = 50
  */
 export const MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
+/**
+ * Changes per account and UTC day. Every one leaves a row for DELETION_DAYS, and so does every deleted goal, which no
+ * other limit counts. Someone who edits all day makes some hundreds.
+ */
+export const MAX_CHANGES_A_DAY = 5000
+
 /** Goals per account, deleted ones not counted. */
 export const MAX_GOALS = 1000
 
@@ -47,7 +53,10 @@ export const PAGE_GOALS = 50
 /** A page ends with the goal that takes it past this many bytes: 1 MiB. So it always holds at least one goal. */
 export const PAGE_BYTES = 1024 * 1024
 
-/** How long the server remembers that a goal was deleted. An older cursor gets `cursor-expired`. */
+/**
+ * How long the server remembers that a goal was deleted, and which changes it applied. An older cursor gets
+ * `cursor-expired`; an older change that is sent again is applied again.
+ */
 export const DELETION_DAYS = 90
 
 /** Latest time JavaScript has a date for, in ms. */
@@ -56,5 +65,5 @@ export const MAX_TIME = 8_640_000_000_000_000
 /** Highest value of a `stuck` counter. */
 export const MAX_STUCK = 1_000_000
 
-/** Highest version and cursor: 15 digits, which a JavaScript number holds exactly. */
+/** Highest version: 15 digits, which a JavaScript number holds exactly. */
 export const MAX_VERSION = 999_999_999_999_999

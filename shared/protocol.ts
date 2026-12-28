@@ -116,7 +116,7 @@ export type SyncRequest = z.infer<typeof syncRequestSchema>
  * doesn't remember it.
  */
 export const REFUSALS = {
-  /** The change or a goal in it breaks a rule. A mistake in the client. */
+  /** The change or a goal in it breaks a rule, or its id was used for another change. A mistake in the client. */
   invalid: { retry: false },
   /** The goal is over a limit: MAX_STEPS, MAX_LINKS, MAX_TEXT_LENGTH or MAX_GOAL_BYTES. */
   "too-large": { retry: false },
@@ -177,7 +177,6 @@ export function readSyncRequest(body: unknown): ReadChange[] | null {
 // ---- answers
 
 const version = z.int().min(1).max(MAX_VERSION)
-const cursor = z.int().min(0).max(MAX_VERSION)
 const goalNow = goalSchema
   .nullable()
   .meta({ description: "The goal as it is now; null when it is deleted" })
@@ -226,18 +225,34 @@ export type SyncResponse = z.infer<typeof syncResponseSchema>
 
 // ---- GET /api/v1/goals
 
+/** What a cursor says. Only the server looks into one; to a client it is a text to send back. */
+export interface Cursor {
+  /** Everything up to this version has been read. */
+  version: number
+  /** The highest version of a deletion mark that was already purged when reading began. */
+  purged: number
+}
+
+const cursor = z.string().regex(/^[0-9]{1,15}(-[0-9]{1,15})?$/)
+
+/** The cursor as text. `purged` is only in it while it says something: between the first pages of a long account. */
+export const cursorText = ({ version, purged }: Cursor) =>
+  purged > version ? `${version}-${purged}` : `${version}`
+
 export const goalsQuerySchema = z.strictObject({
-  since: z
-    .string()
-    .regex(/^[0-9]{1,15}$/)
+  since: cursor
     .optional()
     .meta({ description: "The cursor of the last answer" }),
 })
 
-/** Reads the query of `GET /api/v1/goals`: the cursor to go on from, 0 for everything. null: `bad-request`. */
-export function readCursor(query: unknown): number | null {
+/** Reads the query of `GET /api/v1/goals`: the cursor to go on from, version 0 for everything. null: `bad-request`. */
+export function readCursor(query: unknown): Cursor | null {
   const read = goalsQuerySchema.safeParse(query)
-  return read.success ? Number(read.data.since ?? 0) : null
+  if (!read.success) return null
+  const [version, purged = version] = (read.data.since ?? "0")
+    .split("-")
+    .map(Number)
+  return { version, purged }
 }
 
 export const goalsPageSchema = z
@@ -248,11 +263,26 @@ export const goalsPageSchema = z
       .meta({
         description: "What changed since the cursor, lowest version first",
       }),
-    cursor: cursor.meta({ description: "Where the next request goes on" }),
+    cursor: cursor.meta({
+      description:
+        "Where the next request goes on. Keep it as it is: its format may change.",
+    }),
     more: z.boolean().meta({ description: "Ask again right away" }),
   })
   .meta({ id: "GoalsPage" })
 export type GoalsPage = z.infer<typeof goalsPageSchema>
+
+// ---- GET /api/v1/config
+
+/** What this server offers. Anyone may ask. */
+export const configSchema = z
+  .looseObject({
+    signIn: z
+      .looseObject({ email: z.boolean(), apple: z.boolean() })
+      .meta({ description: "The ways to sign in. Hide the others." }),
+  })
+  .meta({ id: "Config" })
+export type Config = z.infer<typeof configSchema>
 
 // ---- errors
 

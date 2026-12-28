@@ -3,12 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "mkdir -p out && exec concurrently --kill-others --passthrough-arguments --names next,worker \"next dev {@}\" \"pnpm wrangler dev\" --",
+    "dev": "mkdir -p out && exec concurrently --kill-others --passthrough-arguments --names next,worker \"next dev {@}\" \"pnpm start\" --",
     "build": "next build",
-    "start": "pnpm wrangler dev",
+    "start": "sh scripts/setup-worker.sh && exec pnpm wrangler dev --var LOCAL_SIGN_IN:yes",
     "lint": "eslint",
     "wrangler": "WRANGLER_SEND_METRICS=false wrangler",
-    "types:worker": "pnpm wrangler types worker/bindings.d.ts --include-runtime=false",
+    "types:worker": "pnpm wrangler types worker/bindings.d.ts --include-runtime=false --strict-vars=false",
     "typecheck:worker": "pnpm types:worker --check && tsc -p worker",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
+    "better-auth": "^1.7.32",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "hono": "^5.0.6",

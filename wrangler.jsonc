@@ -15,6 +15,39 @@
     // The exported 404.html, with status 404.
     "not_found_handling": "404-page",
   },
-  // Only for `wrangler dev`. In development, next.config.ts passes /api on to this port.
-  "dev": { "ip": "127.0.0.1", "port": 8787 },
+  // Accounts and goals. The tables are in migrations/.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "unblocked",
+      // `pnpm wrangler d1 create unblocked` prints the real one. Only a deployment needs it.
+      "database_id": "REPLACE-WITH-THE-ID-OF-YOUR-D1-DATABASE",
+      "migrations_dir": "migrations",
+    },
+  ],
+  // Sends the sign-in codes.
+  "send_email": [{ "name": "EMAIL" }],
+  // How often one account may read and sync its goals, in requests per minute and Cloudflare location.
+  "ratelimits": [
+    {
+      "name": "GOALS_LIMIT",
+      "namespace_id": "1",
+      "simple": { "limit": 120, "period": 60 },
+    },
+  ],
+  // The daily cleanup (worker/cleanup.ts).
+  "triggers": { "crons": ["23 3 * * *"] },
+  "vars": {
+    // Where the deployed app is, such as "https://" and its domain, without a slash after it. While this or the next is
+    // empty, a deployed Worker has no accounts.
+    "APP_ORIGIN": "",
+    // Who the mails with the sign-in codes are from: an address of a domain that Cloudflare may send mail for.
+    "MAIL_FROM": "",
+    // Stays empty. Only `pnpm start` sets it, on a developer's machine (worker/site.ts).
+    "LOCAL_SIGN_IN": "",
+  },
+  "secrets": { "required": ["BETTER_AUTH_SECRET"] },
+  // Only for `wrangler dev`. In development, next.config.ts passes /api on to this port. Without the host, the Worker
+  // would see requests to the domain of the first route here, once there is one, and take them for deployed ones.
+  "dev": { "ip": "127.0.0.1", "port": 8787, "host": "localhost" },
 }

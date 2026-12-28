@@ -18,6 +18,8 @@ import {
   goalsPageSchema,
   goalsQuerySchema,
   isTemporary,
+  configSchema,
+  cursorText,
   readCursor,
   readGoal,
   readSyncRequest,
@@ -217,16 +219,37 @@ describe("readSyncRequest", () => {
 
 describe("readCursor", () => {
   test("reads the cursor, or starts at 0", () => {
-    expect(readCursor({})).toBe(0)
-    expect(readCursor({ since: "0" })).toBe(0)
-    expect(readCursor({ since: "42" })).toBe(42)
-    expect(readCursor({ since: String(MAX_VERSION) })).toBe(MAX_VERSION)
+    expect(readCursor({})).toEqual({ version: 0, purged: 0 })
+    expect(readCursor({ since: "0" })).toEqual({ version: 0, purged: 0 })
+    expect(readCursor({ since: "42" })).toEqual({ version: 42, purged: 42 })
   })
 
-  test.each(["", "-1", "1.5", "1e3", " 1", "1 ", "x", `${MAX_VERSION}0`])(
-    "refuses %j",
-    (since) => expect(readCursor({ since })).toBeNull()
+  test.each([
+    { version: 42, purged: 57 },
+    { version: MAX_VERSION - 1, purged: MAX_VERSION },
+    { version: MAX_VERSION, purged: MAX_VERSION },
+  ])("reads what cursorText wrote: %j", (cursor) =>
+    expect(readCursor({ since: cursorText(cursor) })).toEqual(cursor)
   )
+
+  test("a cursor is a plain number once it is past every purged version", () => {
+    expect(cursorText({ version: 42, purged: 42 })).toBe("42")
+    expect(cursorText({ version: 42, purged: 7 })).toBe("42")
+  })
+
+  test.each([
+    "",
+    "-1",
+    "1.5",
+    "1e3",
+    " 1",
+    "1 ",
+    "x",
+    "1-",
+    "1-2-3",
+    `${MAX_VERSION}0`,
+    `1-${MAX_VERSION}0`,
+  ])("refuses %j", (since) => expect(readCursor({ since })).toBeNull())
 
   test("refuses a query it doesn't know", () => {
     expect(readCursor({ sinse: "1" })).toBeNull()
@@ -259,11 +282,13 @@ describe("answers", () => {
     const { id, version, goal } = ok
     const page = {
       goals: [{ id, version, goal, more: 1 }],
-      cursor: 1,
+      cursor: "1",
       more: false,
       extra: 1,
     }
     expect(goalsPageSchema.parse(page)).toEqual(page)
+    const config = { signIn: { email: true, apple: false, other: true }, x: 1 }
+    expect(configSchema.parse(config)).toEqual(config)
     expect(errorSchema.parse({ error: "new", more: 1 })).toEqual({
       error: "new",
       more: 1,
@@ -288,18 +313,28 @@ describe("answers", () => {
     [
       "a page with a goal without version",
       goalsPageSchema,
-      { goals: [{ id: "g", goal: null }], more: false, cursor: 1 },
+      { goals: [{ id: "g", goal: null }], more: false, cursor: "1" },
     ],
     ["a page without cursor", goalsPageSchema, { goals: [], more: false }],
     [
-      "a cursor below 0",
+      "a cursor that can't be sent back",
       goalsPageSchema,
-      { goals: [], more: false, cursor: -1 },
+      { goals: [], more: false, cursor: "-1" },
+    ],
+    [
+      "ways to sign in without one for email",
+      configSchema,
+      { signIn: { apple: true } },
+    ],
+    [
+      "ways to sign in without one for Apple",
+      configSchema,
+      { signIn: { email: true } },
     ],
     [
       "a page with too many goals",
       goalsPageSchema,
-      { goals: Array(PAGE_GOALS + 1).fill(ok), cursor: 1, more: true },
+      { goals: Array(PAGE_GOALS + 1).fill(ok), cursor: "1", more: true },
     ],
   ])("%s is no answer", (_, schema, value) => {
     expect(schema.safeParse(value).success).toBe(false)

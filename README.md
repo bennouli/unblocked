@@ -7,7 +7,7 @@ until you reach steps you could do today, then do one while the rest is hidden.
 pnpm install
 pnpm dev     # http://localhost:3000, with the Worker for /api on port 8787
 pnpm build   # the web app as static files, in out/
-pnpm start   # the build as deployed, on http://localhost:8787
+pnpm start   # the build on http://localhost:8787, with the Worker as deployed, except that sign-in codes go to the terminal
 pnpm lint
 pnpm format                   # Prettier; `pnpm format:check` only checks
 pnpm test    # unit, server and integration tests
@@ -20,7 +20,8 @@ pnpm test    # unit, server and integration tests
 - `app/manifest.ts`, `lib/service-worker.js`: the installable app, see below
 - `shared/`: what the server and the app both need for sync: goal checks, request shapes, limits, the merge. Only
   `protocol.ts` uses zod
-- `worker/`: the server, a Cloudflare Worker that answers `/api`; `wrangler.jsonc` configures it
+- `worker/`: the server, a Cloudflare Worker that answers `/api`: sign-in, goals, cleanup. `wrangler.jsonc` configures it
+- `migrations/`: the tables of its database (D1)
 - `public/_headers`: the response headers of the static files
 - `components/blocker-map/`: the screens
 - `components/ui/`: shadcn/ui components, restyled
@@ -37,16 +38,24 @@ The icons in `app/` and `public/` are all drawn from `app/icon.svg`. Export the 
 ## Server
 
 One Cloudflare Worker serves everything: the files in `out/`, and `/api` with the Hono app in `worker/`. The plan for
-accounts and sync is `docs/backend.md`.
+accounts and sync, what clients have to know, and what to set up before a deployment, is `docs/backend.md`.
 
 `pnpm dev` starts `next dev` and `wrangler dev` together and stops both. `next dev` passes `/api` on to the Worker, so the
 browser sees one origin.
+
+`pnpm dev` and `pnpm start` first run `scripts/setup-worker.sh`. It copies `.dev.vars.example` to `.dev.vars`, the local
+secrets, if there are none, and applies new migrations to the local database in `.wrangler/`. To sign in, ask for a code
+with any email address: it is in the terminal. The limits on codes hold here too; delete `.wrangler/state` to start over.
 
 ```sh
 pnpm wrangler           # Wrangler without its telemetry; use this instead of `pnpm exec wrangler`
 pnpm types:worker       # writes worker/bindings.d.ts, after a change to wrangler.jsonc
 pnpm typecheck:worker   # `pnpm build` checks the types of everything else
+curl http://localhost:8787/cdn-cgi/local/scheduled   # runs the daily cleanup of a running `pnpm start`
 ```
+
+A change to `worker/auth-options.ts` may need other tables. `scripts/auth-schema.ts` says how to write the migration, and
+a server test fails without it.
 
 ## Storybook
 
@@ -68,7 +77,7 @@ Stories never touch localStorage: `.storybook/preview.tsx` mocks `lib/goal-stora
 pnpm test:unit                # lib/ and shared/, in Node
 pnpm test:integration         # the play functions of the stories, in Chromium
 pnpm test:server              # worker/**/*.test.ts, in the Workers runtime
-pnpm test:e2e                 # e2e/, against a build served by the local Worker on port 3107
+pnpm test:e2e                 # e2e/, against a build served by the local Worker on port 3107, with an empty database
 pnpm test:visual              # screenshots of every story, in Docker
 pnpm test:mutation            # do the unit tests notice changes to the code they cover?
 pnpm test:mutation:server     # the same for the server tests and worker/

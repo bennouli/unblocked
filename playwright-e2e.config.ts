@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test"
 
+import { WORKER_LOG } from "./e2e/api"
+
 // Tests of the exported app in a real browser, served by the local Worker, with nothing mocked. Run them with `pnpm test:e2e`, which builds
 // first. The screenshot tests have a config of their own, playwright-storybook.config.ts.
 
@@ -16,7 +18,7 @@ export default defineConfig({
     : [["list"]],
   use: { baseURL: ORIGIN, trace: "on-first-retry" },
   webServer: {
-    command: "sh scripts/e2e-server.sh 3107",
+    command: `sh scripts/e2e-server.sh 3107 ${WORKER_LOG}`,
     url: ORIGIN,
     // Never a server that was already there: it could run another build.
     reuseExistingServer: false,
