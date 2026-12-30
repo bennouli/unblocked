@@ -1,0 +1,5 @@
+# The secrets of the Worker on a developer's machine. `pnpm dev` and `pnpm start` copy this file to .dev.vars, which git
+# ignores, if there is none.
+
+# Signs the session cookies and tokens. Not a real secret, and too short for a deployed Worker, which refuses it.
+BETTER_AUTH_SECRET=not-a-real-secret

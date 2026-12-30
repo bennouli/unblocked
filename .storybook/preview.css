@@ -1,0 +1,17 @@
+/* app/layout.tsx does this with next/font, which would leave a link to Google's servers in the Storybook build.
+   The same font comes from npm here. */
+:root {
+  --font-atkinson: "Atkinson Hyperlegible";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* What app/globals.css sets on the page, for docs pages, which have styles of their own. */
+.story {
+  background: var(--background);
+  color: var(--foreground);
+  font:
+    17px/1.5 var(--font-atkinson),
+    system-ui,
+    sans-serif;
+}
