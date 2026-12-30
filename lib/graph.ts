@@ -10,6 +10,11 @@ export type Step = {
   d: boolean
   /** not before (ms) */
   w?: number
+  /**
+   * unattainable: nothing one can simply do, such as a fear. Set by the iOS app, where such a step never blocks the one
+   * above it; here it is still a step like any other. Never `false`: without it, the step has no `u`.
+   */
+  u?: true
 }
 
 export type Graph = { root: string; nodes: Record<string, Step> }

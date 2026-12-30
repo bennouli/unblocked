@@ -209,6 +209,7 @@ describe("sameGoal", () => {
         ["answer", step(["a", "b"], { a: false })],
         ["done", step(["a", "b"], { d: true })],
         ["time", step(["a", "b"], { w: 1 })],
+        ["unattainable", step(["a", "b"], { u: true })],
         ["links", step(["a"])],
         ["order of links", step(["b", "a"])],
       ] as const
@@ -227,7 +228,7 @@ describe("tidyGoal", () => {
     const fine = goal(
       {
         goal: step(["a", "b"], { t: "👍" }),
-        a: step(["b"], { a: false, w: MAX_TIME }),
+        a: step(["b"], { a: false, w: MAX_TIME, u: true }),
         b: step([], { d: true, w: 0 }),
       },
       { doing: "a", stuck: { blocker: 1, start: 2 }, at: MAX_TIME }

@@ -97,6 +97,7 @@ const sameStep = (a: Step, b: Step | undefined) =>
   a.a === b.a &&
   a.d === b.d &&
   a.w === b.w &&
+  a.u === b.u &&
   sameList(a.n, b.n)
 
 /** Whether two goals have the same content. The order of the steps means nothing: other languages don't keep it. */
@@ -155,9 +156,17 @@ function tidyLinks({ root, nodes }: Goal) {
 export function tidyGoal(goal: Goal): Goal {
   const links = tidyLinks(goal)
   const nodes: Goal["nodes"] = {}
-  for (const [id, { t, a, d, w }] of Object.entries(goal.nodes)) {
+  for (const [id, { t, a, d, w, u }] of Object.entries(goal.nodes)) {
     const n = links.get(id)
-    if (n) nodes[id] = { t: tidyText(t), n, a, d, ...(isTime(w) && { w }) }
+    if (n)
+      nodes[id] = {
+        t: tidyText(t),
+        n,
+        a,
+        d,
+        ...(isTime(w) && { w }),
+        ...(u && { u }),
+      }
   }
   const { root, doing, stuck, at } = goal
   return {

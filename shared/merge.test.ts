@@ -112,6 +112,7 @@ const WHAT = [
   "answer",
   "done",
   "time",
+  "unattainable",
   "start",
   "stuck",
   "undo stuck",
@@ -161,6 +162,9 @@ function apply(before: Goal, list: Edit[], who: string): Goal {
     } else if (what === "time") {
       if (value) at.w = value
       else delete at.w
+    } else if (what === "unattainable") {
+      if (at.u) delete at.u
+      else at.u = true
     } else if (what === "start") g.doing = at.d ? null : id
     else if (what === "stuck") g.stuck[value > 1 ? "start" : "blocker"]++
     else if (what === "undo stuck")
@@ -187,6 +191,7 @@ const anyGoal: fc.Arbitrary<Goal> = fc
         t: fc.constantFrom("", "", "", "x", "y"),
         d: fc.boolean(),
         w: fc.constantFrom(undefined, undefined, 1, 2),
+        u: fc.constantFrom(undefined, true as const),
       }),
       { minLength: 7, maxLength: 7 }
     ),
@@ -199,9 +204,9 @@ const anyGoal: fc.Arbitrary<Goal> = fc
     const nodes: Goal["nodes"] = {}
     let i = 0
     ids.forEach((id, x) => {
-      const { t, d, w } = fields[x]
+      const { t, d, w, u } = fields[x]
       const n = ids.slice(x + 1).filter(() => links[i++] === 0)
-      nodes[id] = step(n, { t, d, ...(w && { w }) })
+      nodes[id] = step(n, { t, d, ...(w && { w }), ...(u && { u }) })
     })
     // Rather more connected steps than chance gives.
     ids.slice(1).forEach((id, x) => {
@@ -300,11 +305,15 @@ function expectNothingLost(base: Goal, stored: Goal, sent: Goal, result: Goal) {
     }
     for (const field of ["t", "a", "d"] as const)
       expect(result.nodes[id][field]).toBe(expected(field))
-    const times = having.map((g) => g.nodes[id].w)
-    const changed = times.filter((x) => x !== base.nodes[id]?.w)
-    expect(result.nodes[id].w).toBe(
-      changed.length ? changed.at(-1) : base.nodes[id]?.w
-    )
+    for (const field of ["w", "u"] as const) {
+      const was = base.nodes[id]?.[field]
+      const changed = having
+        .map((g) => g.nodes[id][field])
+        .filter((x) => x !== was)
+      expect(result.nodes[id][field]).toBe(
+        changed.length ? changed.at(-1) : was
+      )
+    }
 
     for (const to of Object.keys(result.nodes)) {
       const say = sides.filter((g) => has(g, id) && has(g, to))

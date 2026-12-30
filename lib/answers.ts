@@ -22,7 +22,8 @@ const isStep = (value: unknown) =>
   value.n.every(isText) &&
   isFlag(value.a) &&
   isFlag(value.d) &&
-  (value.w === undefined || isNumber(value.w))
+  (value.w === undefined || isNumber(value.w)) &&
+  (value.u === undefined || value.u === true)
 
 /** Whether the app can show this as a goal. */
 export const isGoal = (value: unknown): value is Goal =>

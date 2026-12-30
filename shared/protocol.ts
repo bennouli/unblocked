@@ -45,6 +45,11 @@ const stepSchema = z
     }),
     d: z.boolean().meta({ description: "Done" }),
     w: time.optional().meta({ description: "Not before (ms)" }),
+    // Only one way to say no, so that two goals with the same content are the same JSON.
+    u: z.literal(true).optional().meta({
+      description:
+        "Unattainable: nothing one can simply do, such as a fear. Left out when it isn't, never false.",
+    }),
   })
   .meta({ id: "Step" })
 

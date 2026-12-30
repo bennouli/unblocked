@@ -1,7 +1,8 @@
 # Backend and accounts
 
-Status: everything here is built, except the iOS app. Nothing has run on Cloudflare or against the real Apple yet:
-"What only Benno can do" has the steps, and "Not verified" what to look at then.
+Status: everything here is built, except "Sign in with Apple" in the iOS app. Live at `unblocked.bennouli.dev` since
+2026-12-30, with sign-in by email. Nothing has run against the real Apple yet: "What only Benno can do" has the steps, and
+"Not verified" what to look at then.
 
 ## Decided by Benno (2026-12-28)
 
@@ -196,6 +197,10 @@ A goal is stored whole, as the JSON the app already uses (`Goal` in `lib/graph.t
 
 - Ids are 1 to 64 lower-case letters, digits and hyphens. Swift writes UUIDs in upper case, so it has to change them.
 - Texts are measured in Unicode code points, because JavaScript, Swift, SQLite and JSON Schema can all count those.
+- `u: true` marks a step as unattainable: nothing one can simply do, such as a fear. The iOS app has this. There such a step
+  never blocks the one above it, is never started and has no time, and with `d` it is accepted rather than done. Without
+  it a step has no `u`; `false` is refused. The goal itself can't be unattainable: a client ignores `u` there. The web app
+  keeps the field but shows such a step like any other.
 - Goals are compared by content. The order of the steps means nothing, the order of a step's links does.
 - The app doesn't look at everything the server checks, such as a `doing` whose step is gone. So a client runs
   `tidyGoal` on a goal before it sends it, and keeps the result as its own.
@@ -285,7 +290,7 @@ The server merges, so that no client has to. If the stored goal equals `base`, t
 - Blocker links merge as a set: stored ones first, then sent ones. A side has a say about a link only if it has both
   steps; otherwise the link went with the step, and comes back with it.
 - A link that would close a loop is left out. That is always a sent one, and of those the one further from the goal.
-- A step deleted on one side and changed on the other stays. Changed means: its text, answer, done, time or links, a new
+- A step deleted on one side and changed on the other stays. Changed means: its text, answer, done, time, unattainable or links, a new
   link to it, or that it was started. A link that went with a deleted step is not a change.
 - If every step above it was deleted, the nearest ones come back with it, but not the steps beside it.
 - A step that both sides still have never disappears, even if each took away or deleted what the other one kept it by. It
@@ -293,6 +298,8 @@ The server merges, so that no client has to. If the stored goal equals `base`, t
   to it.
 - A goal deleted on one side and changed on the other stays, as the side that changed it has it.
 - Counters (`stuck`) add up what each side added. Undo can lower them, but not below 0.
+- Marking a step as unattainable and starting it or giving it a time are different fields, so both stay. A client that
+  knows `u` ignores `doing` and `w` of such a step.
 - `doing`: like any field, but a step that is done is not being done. Then it is the stored one, or none.
 - `at`: the later one.
 - The same new goal from two devices (`base` is null) merges by the same rules: nothing was deleted, so all steps of both
@@ -478,7 +485,7 @@ Until 1 to 4 are done, a deployed Worker answers `unavailable` for accounts, and
    found" still shows after that, a Worker route such as `*.bennouli.dev/*` comes first. Then add the route
    `unblocked.bennouli.dev/*` without a Worker, in the dashboard.
    Another address later signs everybody out, leaves behind what a device hasn't sent, and has to be changed at Apple too.
-4. Set the secret, at least 32 random characters: `openssl rand -base64 48 | pnpm wrangler secret put BETTER_AUTH_SECRET`.
+4. Done on 2026-12-30: the secret, at least 32 random characters: `openssl rand -base64 48 | pnpm wrangler secret put BETTER_AUTH_SECRET`.
    Another secret later signs everybody out.
 5. Before every deploy: `pnpm wrangler d1 migrations apply DB --remote`, `pnpm build`, then `pnpm wrangler deploy`.
 6. For Apple, optional: below.

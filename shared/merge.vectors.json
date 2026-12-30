@@ -1583,5 +1583,134 @@
       "stuck": { "blocker": 3, "start": 0 },
       "at": 300
     }
+  },
+  {
+    "name": "marked unattainable on the sending device, renamed on the other: both stay",
+    "base": {
+      "root": "goal",
+      "nodes": {
+        "goal": { "t": "goal", "n": ["a"], "a": true, "d": false },
+        "a": { "t": "a", "n": [], "a": true, "d": false }
+      },
+      "doing": null,
+      "stuck": { "blocker": 0, "start": 0 },
+      "at": 100
+    },
+    "stored": {
+      "root": "goal",
+      "nodes": {
+        "goal": { "t": "goal", "n": ["a"], "a": true, "d": false },
+        "a": { "t": "stored text", "n": [], "a": true, "d": false }
+      },
+      "doing": null,
+      "stuck": { "blocker": 0, "start": 0 },
+      "at": 200
+    },
+    "sent": {
+      "root": "goal",
+      "nodes": {
+        "goal": { "t": "goal", "n": ["a"], "a": true, "d": false },
+        "a": { "t": "a", "n": [], "a": true, "d": false, "u": true }
+      },
+      "doing": null,
+      "stuck": { "blocker": 0, "start": 0 },
+      "at": 300
+    },
+    "goal": {
+      "root": "goal",
+      "nodes": {
+        "goal": { "t": "goal", "n": ["a"], "a": true, "d": false },
+        "a": { "t": "stored text", "n": [], "a": true, "d": false, "u": true }
+      },
+      "doing": null,
+      "stuck": { "blocker": 0, "start": 0 },
+      "at": 300
+    }
+  },
+  {
+    "name": "no longer unattainable on one side, a time on the other",
+    "base": {
+      "root": "goal",
+      "nodes": {
+        "goal": { "t": "goal", "n": ["a"], "a": true, "d": false },
+        "a": { "t": "a", "n": [], "a": true, "d": false, "u": true }
+      },
+      "doing": null,
+      "stuck": { "blocker": 0, "start": 0 },
+      "at": 100
+    },
+    "stored": {
+      "root": "goal",
+      "nodes": {
+        "goal": { "t": "goal", "n": ["a"], "a": true, "d": false },
+        "a": { "t": "a", "n": [], "a": true, "d": false }
+      },
+      "doing": null,
+      "stuck": { "blocker": 0, "start": 0 },
+      "at": 200
+    },
+    "sent": {
+      "root": "goal",
+      "nodes": {
+        "goal": { "t": "goal", "n": ["a"], "a": true, "d": false },
+        "a": { "t": "a", "n": [], "a": true, "d": false, "u": true, "w": 500 }
+      },
+      "doing": null,
+      "stuck": { "blocker": 0, "start": 0 },
+      "at": 300
+    },
+    "goal": {
+      "root": "goal",
+      "nodes": {
+        "goal": { "t": "goal", "n": ["a"], "a": true, "d": false },
+        "a": { "t": "a", "n": [], "a": true, "d": false, "w": 500 }
+      },
+      "doing": null,
+      "stuck": { "blocker": 0, "start": 0 },
+      "at": 300
+    }
+  },
+  {
+    "name": "marked unattainable on one side, started on the other: both stay, and a client that knows unattainable steps doesn't show it as started",
+    "base": {
+      "root": "goal",
+      "nodes": {
+        "goal": { "t": "goal", "n": ["a"], "a": true, "d": false },
+        "a": { "t": "a", "n": [], "a": true, "d": false }
+      },
+      "doing": null,
+      "stuck": { "blocker": 0, "start": 0 },
+      "at": 100
+    },
+    "stored": {
+      "root": "goal",
+      "nodes": {
+        "goal": { "t": "goal", "n": ["a"], "a": true, "d": false },
+        "a": { "t": "a", "n": [], "a": true, "d": false, "u": true }
+      },
+      "doing": null,
+      "stuck": { "blocker": 0, "start": 0 },
+      "at": 200
+    },
+    "sent": {
+      "root": "goal",
+      "nodes": {
+        "goal": { "t": "goal", "n": ["a"], "a": true, "d": false },
+        "a": { "t": "a", "n": [], "a": true, "d": false }
+      },
+      "doing": "a",
+      "stuck": { "blocker": 0, "start": 0 },
+      "at": 300
+    },
+    "goal": {
+      "root": "goal",
+      "nodes": {
+        "goal": { "t": "goal", "n": ["a"], "a": true, "d": false },
+        "a": { "t": "a", "n": [], "a": true, "d": false, "u": true }
+      },
+      "doing": "a",
+      "stuck": { "blocker": 0, "start": 0 },
+      "at": 300
+    }
   }
 ]

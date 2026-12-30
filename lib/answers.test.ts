@@ -15,7 +15,7 @@ import type { Goal } from "./graph"
 const step = { t: "Hi", n: ["s"], a: true, d: false }
 const goal: Goal = {
   root: "g",
-  nodes: { g: step, s: { ...step, n: [], w: 5 } },
+  nodes: { g: step, s: { ...step, n: [], w: 5, u: true } },
   doing: "s",
   stuck: { blocker: 0, start: 1 },
   at: 7,
@@ -49,8 +49,9 @@ describe("a goal", () => {
     let count = 0
     for (const other of broken(goal)) {
       const { doing, nodes } = (other ?? {}) as Goal
-      // These two may be missing.
+      // These may be missing.
       if (doing === null || (nodes?.s && nodes.s.w === undefined)) continue
+      if (nodes?.s && nodes.s.u === undefined) continue
       count++
       expect(isGoal(other), JSON.stringify(other)).toBe(false)
     }

@@ -46,6 +46,7 @@ function touchedSteps(base: Steps, side: Steps) {
       step.a !== was.a ||
       step.d !== was.d ||
       step.w !== was.w ||
+      step.u !== was.u ||
       added.length ||
       removed
     )
@@ -243,6 +244,7 @@ function mergeStep(
   const a = (ours ?? theirs)!
   const b = (theirs ?? ours)!
   const w = pick(was?.w, a.w, b.w)
+  const u = pick(was?.u, a.u, b.u)
   // The order of the side that did more to its links than take some away. Both did: stored first, as in `links`.
   const tookAway = ({ n }: Step) =>
     was?.n.filter((x) => n.includes(x)).join() === n.join()
@@ -253,5 +255,6 @@ function mergeStep(
     a: pick(was?.a, a.a, b.a)!,
     d: pick(was?.d, a.d, b.d)!,
     ...(w !== undefined && { w }),
+    ...(u && { u }),
   }
 }

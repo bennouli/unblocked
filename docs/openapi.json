@@ -588,6 +588,11 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 8640000000000000
+          },
+          "u": {
+            "description": "Unattainable: nothing one can simply do, such as a fear. Left out when it isn't, never false.",
+            "type": "boolean",
+            "const": true
           }
         },
         "required": ["t", "n", "a", "d"],
