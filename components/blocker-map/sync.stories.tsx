@@ -323,9 +323,9 @@ export const TwoGoalsUnderOneId = meta.story({
     await userEvent.click(await button(canvas, "Undo"))
     await expect(canvas.queryByText("Find the password")).toBeNull()
     await userEvent.click(await button(canvas, "All goals"))
-    await expect(await canvas.findByText("Move house")).toBeInTheDocument()
+    await expect(await canvas.findAllByText("Move house")).not.toHaveLength(0)
     await expect(
-      canvas.getByText("Send the overdue invoice")
-    ).toBeInTheDocument()
+      canvas.getAllByText("Send the overdue invoice")
+    ).not.toHaveLength(0)
   },
 })

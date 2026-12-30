@@ -2,6 +2,8 @@ import { Button } from "@/components/ui/button"
 import { addGoal, openGoal } from "@/lib/goal-store"
 import {
   formatWhen,
+  goalsInOrder,
+  lastTimeCome,
   readySteps,
   waitingSteps,
   type Goal,
@@ -9,6 +11,7 @@ import {
 } from "@/lib/graph"
 
 import { AskForm, List, ListRow, Subtitle, Text, Title } from "./parts"
+import { ReadyList } from "./ReadyList"
 import { StepMap } from "./StepMap"
 import { refusalText } from "./texts"
 
@@ -46,7 +49,7 @@ export function HomeScreen({
   draft: string
   now: number
 }) {
-  const ids = Object.keys(goals).sort((a, b) => goals[b].at - goals[a].at)
+  const ids = goalsInOrder(goals)
   return (
     <>
       <Title>What do you want to get done?</Title>
@@ -57,6 +60,8 @@ export function HomeScreen({
         draft={draft}
         onAnswer={addGoal}
       />
+      {/* Not `now`: that is another one with every letter in the form. */}
+      <ReadyList goals={goals} now={lastTimeCome(goals, now)} />
       {ids.length > 0 && (
         <>
           <Subtitle>Your goals</Subtitle>

@@ -48,8 +48,8 @@ export const Back = meta.story({
   },
   play: async ({ canvas }) => {
     await expect(
-      await canvas.findByText("Send the overdue invoice")
-    ).toBeInTheDocument()
+      await canvas.findAllByText("Send the overdue invoice")
+    ).not.toHaveLength(0)
     // Also what was here from before there were accounts.
     await expect(
       await canvas.findByText("Renew the passport")
@@ -85,8 +85,8 @@ export const BackAfterTheSessionEnded = meta.story({
   },
   play: async ({ canvas }) => {
     await expect(
-      await canvas.findByText("Send the overdue invoice")
-    ).toBeInTheDocument()
+      await canvas.findAllByText("Send the overdue invoice")
+    ).not.toHaveLength(0)
     await expect(canvas.queryByText(/^Your sign-in has ended/)).toBeNull()
     await waitFor(() =>
       expect(Object.keys(goalsOnServer(ANN.id).goals())).toEqual(["invoice"])
@@ -104,8 +104,8 @@ export const BackAsSomebodyElse = meta.story({
   },
   play: async ({ canvas }) => {
     await expect(
-      await canvas.findByText("Book the dentist")
-    ).toBeInTheDocument()
+      await canvas.findAllByText("Book the dentist")
+    ).not.toHaveLength(0)
     await expect(canvas.queryByText("Send the overdue invoice")).toBeNull()
     await expect(savedGoals(ANN.id)).toEqual({ invoice: readyGoal() })
     await expect(onDevice().accounts).toMatchObject({
@@ -144,8 +144,8 @@ export const CancelledAfterTheSessionEnded = meta.story({
       "123456{Enter}"
     )
     await expect(
-      await canvas.findByText("Send the overdue invoice")
-    ).toBeInTheDocument()
+      await canvas.findAllByText("Send the overdue invoice")
+    ).not.toHaveLength(0)
     await expect(
       canvas.queryByText(/^You didn't sign in with Apple/)
     ).toBeNull()
@@ -160,8 +160,8 @@ export const CancelledButSignedIn = meta.story({
   },
   play: async ({ canvas }) => {
     await expect(
-      await canvas.findByText("Send the overdue invoice")
-    ).toBeInTheDocument()
+      await canvas.findAllByText("Send the overdue invoice")
+    ).not.toHaveLength(0)
     await expect(await heading(canvas)).toHaveTextContent(
       "What do you want to get done?"
     )

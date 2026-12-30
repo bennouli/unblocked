@@ -322,8 +322,10 @@ function save(
   schedule.soon()
 }
 
-function edit(fn: (g: Goal) => Partial<View> | void) {
-  const id = state.view.cur
+function edit(
+  fn: (g: Goal) => Partial<View> | void,
+  id: string | null = state.view.cur
+) {
   if (!id || !state.goals[id]) return
   const goal = structuredClone(state.goals[id])
   const view = fn(goal)
@@ -454,12 +456,13 @@ export const clearTime = (id: string) =>
     delete g.nodes[id].w
   })
 
-export function start(id: string) {
+/** Starts a step of the open goal, or of the one that this opens: that is one change, and Undo leads back. */
+export function start(id: string, goal = state.view.cur) {
   edit((g) => {
     g.doing = id
     delete g.nodes[id].w
-    return { focus: null, only: undefined, shrink: false }
-  })
+    return { cur: goal, focus: null, only: undefined, shrink: false }
+  }, goal)
   window.scrollTo(0, 0)
 }
 

@@ -75,8 +75,8 @@ export const SignIn = meta.story({
   play: async ({ canvas, userEvent }) => {
     await signIn(canvas, userEvent)
     await expect(
-      await canvas.findByText("Send the overdue invoice")
-    ).toBeInTheDocument()
+      await canvas.findAllByText("Send the overdue invoice")
+    ).not.toHaveLength(0)
     await expect(heading(canvas)).toHaveFocus()
     await expect(savedGoals()).toEqual({ invoice: readyGoal() })
     await expect(await canvas.findByText("Saved")).toBeInTheDocument()
@@ -150,8 +150,8 @@ export const SignOut = meta.story({
     // The server still has them.
     await signIn(canvas, userEvent)
     await expect(
-      await canvas.findByText("Send the overdue invoice")
-    ).toBeInTheDocument()
+      await canvas.findAllByText("Send the overdue invoice")
+    ).not.toHaveLength(0)
     await expect(canvas.queryByText(/^You are signed out/)).toBeNull()
     await click(canvas, userEvent, "Account")
     await click(canvas, userEvent, "Sign out")
@@ -271,8 +271,8 @@ export const SignOutDoesNotGoOn = meta.story({
   },
   play: async ({ canvas }) => {
     await expect(
-      await canvas.findByText("Send the overdue invoice")
-    ).toBeInTheDocument()
+      await canvas.findAllByText("Send the overdue invoice")
+    ).not.toHaveLength(0)
     await expect(onDevice().accounts.current!.leaving).toBe(false)
   },
 })
@@ -438,8 +438,8 @@ export const SomebodyElseSignsIn = meta.story({
     await click(canvas, userEvent, "Sign in again")
     await signIn(canvas, userEvent, BEN.email)
     await expect(
-      await canvas.findByText("Book the dentist")
-    ).toBeInTheDocument()
+      await canvas.findAllByText("Book the dentist")
+    ).not.toHaveLength(0)
     await expect(canvas.queryByText("Send the overdue invoice")).toBeNull()
     await expect(Object.keys(goalsOnServer(BEN.id).goals())).toEqual([
       "dentist",

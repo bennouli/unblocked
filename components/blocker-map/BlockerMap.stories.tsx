@@ -1,3 +1,4 @@
+import type { ComponentType } from "react"
 import { expect, mocked, waitFor, within } from "storybook/test"
 
 import preview from "@/.storybook/preview"
@@ -19,8 +20,8 @@ import {
   readyGoal,
   waitingGoal,
 } from "./fixtures"
-import { saveInAnotherTab, savedGoals, seedGoals } from "./story-goals"
-import { CODE, setOnline } from "./story-server"
+import { ANN, saveInAnotherTab, savedGoals, seedGoals } from "./story-goals"
+import { CODE, goalsOnServer, setOnline } from "./story-server"
 
 // The whole app with its real store and sync; only the storage and the network are mocked. A story with a play function is an integration test
 // (`pnpm test:integration`), and the screenshot tests capture the state it ends in.
@@ -54,6 +55,13 @@ const rowButton = (canvas: Canvas, text: string, name: string) =>
     if (!found) throw new Error(`No row with “${text}” and “${name}”`)
     return found
   })
+
+/** Room to scroll on every screen, and only the app scrolls: the browser would too, when content above goes away. */
+const roomToScroll = (Story: ComponentType) => (
+  <div className="pb-[100vh] [overflow-anchor:none]">
+    <Story />
+  </div>
+)
 
 /** The line that tells whether changes are saved is always there. A note about the last change is a second one. */
 const expectNoNote = (canvas: Canvas) =>
@@ -320,6 +328,83 @@ export const UndoDeletedGoal = meta.story({
   },
 })
 
+/** Starting a step from the home screen is one change: Undo leads back there, with the goal as it was. */
+export const StartFromHome = meta.story({
+  decorators: [roomToScroll],
+  beforeEach: () => {
+    seedGoals({ invoice: readyGoal(), passport: { ...doneGoal(), at: 0 } })
+    return () => window.scrollTo(0, 0)
+  },
+  play: async ({ canvas, userEvent }) => {
+    // The name says which goal it is for, because not everybody sees the row.
+    const name =
+      "Do this one: Export the time tracker, for Send the overdue invoice"
+    const start = await button(canvas, name)
+    window.scrollTo(0, 100)
+    await expect(window.scrollY).toBe(100)
+    await userEvent.click(start)
+    await expect(heading(canvas)).toHaveTextContent("Export the time tracker")
+    // The list can be long, so the step would be out of sight.
+    await expect(window.scrollY).toBe(0)
+    await expect(await button(canvas, "Put it back")).toBeInTheDocument()
+    await expect(savedGoals().invoice.doing).toBe("export")
+
+    await userEvent.click(await button(canvas, "Undo"))
+    await expect(heading(canvas)).toHaveTextContent(
+      "What do you want to get done?"
+    )
+    await expect(await button(canvas, name)).toBeInTheDocument()
+    await expect(savedGoals().invoice).toEqual(readyGoal())
+    await expect(
+      canvas.queryByRole("button", { name: "Undo" })
+    ).not.toBeInTheDocument()
+  },
+})
+
+/** Going on with a started step changes nothing, so there is nothing to undo or save. */
+export const GoOnFromHome = meta.story({
+  beforeEach: () => {
+    const passport = doneGoal()
+    passport.nodes.invoice.d = false
+    seedGoals({
+      invoice: readyGoal(),
+      passport: { ...passport, doing: "invoice", at: 0 },
+    })
+  },
+  play: async ({ canvas, userEvent }) => {
+    const goOn = await button(canvas, "Go on: Renew the passport")
+    mocked(saveEntry).mockClear()
+    await userEvent.click(goOn)
+
+    await expect(heading(canvas)).toHaveTextContent("Renew the passport")
+    await expect(await button(canvas, "Put it back")).toBeInTheDocument()
+    await expect(
+      canvas.queryByRole("button", { name: "Undo" })
+    ).not.toBeInTheDocument()
+    await expect(saveEntry).not.toHaveBeenCalled()
+  },
+})
+
+/** Another tab finished the step, and this one hasn't heard of it when the user starts it. */
+export const StartWhatIsDoneElsewhere = meta.story({
+  beforeEach: () => seedGoals({ invoice: readyGoal() }),
+  play: async ({ canvas, userEvent }) => {
+    const start = await button(canvas, /^Do this one: Export/)
+    await syncNow()
+    const goal = readyGoal()
+    goal.nodes.export.d = true
+    goalsOnServer(ANN.id).save("invoice", goal)
+    mocked(loadEntry).mockReturnValueOnce({ goal })
+    await userEvent.click(start)
+
+    await expect(heading(canvas)).toHaveTextContent("Pick one and do only that")
+    await expect(
+      await rowButton(canvas, "I don't know my hours", "Do this one")
+    ).toBeInTheDocument()
+    await expect(savedGoals().invoice.nodes.export.d).toBe(true)
+  },
+})
+
 export const FinishStep = meta.story({
   beforeEach: () => seedGoals({ invoice: readyGoal() }, "invoice"),
   play: async ({ canvas, userEvent }) => {
@@ -405,14 +490,7 @@ export const PutBackAndGetStuck = meta.story({
 
 /** The map is below the question and the lists, so on a phone the new question would be out of sight. */
 export const PickedStepIsInSight = meta.story({
-  decorators: [
-    (Story) => (
-      // Room to scroll on every screen.
-      <div className="pb-[100vh]">
-        <Story />
-      </div>
-    ),
-  ],
+  decorators: [roomToScroll],
   beforeEach: () => {
     seedGoals({ invoice: readyGoal() }, "invoice")
     return () => window.scrollTo(0, 0)
@@ -567,28 +645,55 @@ export const PastTimeRefused = meta.story({
   },
 })
 
+/** The store looks at the clock every 15 seconds. This shortens that, and returns what puts everything back. */
+function hurryClock() {
+  // Plain replacements, not spyOn: Storybook reports every call of a spy, and reads the clock to do so.
+  const { setInterval } = window
+  const { now } = Date
+  window.setInterval = ((handler: TimerHandler, ms = 0) =>
+    setInterval(handler, Math.min(ms, 50))) as typeof window.setInterval
+  return () => {
+    window.setInterval = setInterval
+    Date.now = now
+  }
+}
+
+function skipDay() {
+  const { now } = Date
+  Date.now = () => now() + 24 * 3_600_000
+}
+
 export const WaitingStepComesBack = meta.story({
   beforeEach: () => {
-    // Plain replacements, not spyOn: Storybook reports every call of a spy, and reads the clock to do so.
-    const { setInterval } = window
-    const { now } = Date
-    // The store looks at the clock every 15 seconds. Shorten that.
-    window.setInterval = ((handler: TimerHandler, ms = 0) =>
-      setInterval(handler, Math.min(ms, 50))) as typeof window.setInterval
     seedGoals({ dentist: waitingGoal(Date.now()) }, "dentist")
-    return () => {
-      window.setInterval = setInterval
-      Date.now = now
-    }
+    return hurryClock()
   },
   play: async ({ canvas }) => {
     await canvas.findByRole("heading", { name: "Nothing to do right now" })
-    const { now } = Date
-    Date.now = () => now() + 24 * 3_600_000
+    skipDay()
 
     await waitFor(() =>
       expect(heading(canvas)).toHaveTextContent("Pick one and do only that")
     )
+  },
+})
+
+export const WaitingStepComesBackAtHome = meta.story({
+  beforeEach: () => {
+    seedGoals({ dentist: waitingGoal(Date.now()) })
+    return hurryClock()
+  },
+  play: async ({ canvas }) => {
+    await canvas.findByText("Book the dentist")
+    await expect(canvas.queryByText("What you can do now")).toBeNull()
+    skipDay()
+
+    await expect(
+      await button(
+        canvas,
+        "Do this one: Call when they open, for Book the dentist"
+      )
+    ).toBeInTheDocument()
   },
 })
 
@@ -683,7 +788,7 @@ export const StorageBlocked = meta.story({
 export const ChangedInAnotherTab = meta.story({
   beforeEach: () => seedGoals({ invoice: readyGoal() }),
   play: async ({ canvas }) => {
-    await canvas.findByText("Send the overdue invoice")
+    await canvas.findAllByText("Send the overdue invoice")
     saveInAnotherTab({ invoice: readyGoal(), passport: doneGoal() })
 
     await waitFor(() =>

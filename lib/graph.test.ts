@@ -5,12 +5,16 @@ import { MAX_STEPS } from "@/shared/limits"
 
 import { anyGraph, chain, dense, layers } from "./test-graphs"
 import {
+  goalsInOrder,
+  lastTimeCome,
   linkableSteps,
   liveSteps,
   openBlockers,
+  readyInAll,
   readySteps,
   stepState,
   waitingSteps,
+  type Goal,
   type Graph,
   type Step,
 } from "./graph"
@@ -94,6 +98,66 @@ test("readySteps and waitingSteps split the steps without blockers, the next to 
   })
   expect(readySteps(g, NOW)).toEqual(["ready"])
   expect(waitingSteps(g, NOW)).toEqual(["soon", "late"])
+})
+
+describe("all goals together", () => {
+  const goal = (
+    at: number,
+    nodes: Record<string, Step>,
+    doing: string | null = null
+  ): Goal => ({
+    ...graph(nodes),
+    at,
+    doing,
+    stuck: { blocker: 0, start: 0 },
+  })
+
+  test("goalsInOrder has the last changed goal first", () => {
+    const goals = { b: goal(2, {}), c: goal(3, {}), a: goal(1, {}) }
+    expect(goalsInOrder(goals)).toEqual(["c", "b", "a"])
+  })
+
+  test("readyInAll has the started steps first, then the others, by goal and in the order of the goal", () => {
+    const goals = {
+      old: goal(1, { goal: step(["a", "b"]), a: step(), b: step() }, "b"),
+      single: goal(2, { goal: step() }),
+      new: goal(3, { goal: step(["z", "y"]), y: step(), z: step() }, "y"),
+    }
+    expect(readyInAll(goals, NOW)).toEqual([
+      { goal: "new", step: "y", isStarted: true },
+      { goal: "old", step: "b", isStarted: true },
+      { goal: "new", step: "z", isStarted: false },
+      { goal: "single", step: "goal", isStarted: false },
+      { goal: "old", step: "a", isStarted: false },
+    ])
+  })
+
+  test("readyInAll leaves out what can't be done now, also if it was started", () => {
+    const goals = {
+      asked: goal(1, { goal: step([], { a: false }) }, "goal"),
+      waiting: goal(2, { goal: step([], { w: NOW + 1 }) }),
+      done: goal(3, { goal: step([], { d: true }) }),
+    }
+    expect(readyInAll(goals, NOW)).toEqual([])
+  })
+
+  test("lastTimeCome is the last time that isn't in the future, in any goal", () => {
+    const goals = {
+      a: goal(1, {
+        goal: step(["x", "y"]),
+        x: step([], { w: NOW }),
+        y: step([], { w: NOW - 2 }),
+      }),
+      b: goal(2, {
+        goal: step(["x"], { w: NOW - 1 }),
+        x: step([], { w: NOW + 1 }),
+      }),
+    }
+    expect(lastTimeCome(goals, NOW)).toBe(NOW)
+    expect(lastTimeCome(goals, NOW - 1)).toBe(NOW - 1)
+    expect(lastTimeCome(goals, NOW + 5)).toBe(NOW + 1)
+    expect(lastTimeCome({ c: goal(1, { goal: step() }) }, NOW)).toBe(0)
+  })
 })
 
 test("linkableSteps offers no step that would make a loop, is linked already or is done", () => {

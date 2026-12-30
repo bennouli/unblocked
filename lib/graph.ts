@@ -74,6 +74,39 @@ export const waitingSteps = (g: Graph, now: number) =>
     .filter((x) => stepState(g, x, now) === "later")
     .sort((a, b) => g.nodes[a].w! - g.nodes[b].w!)
 
+/** The ids of the goals, last changed first. */
+export const goalsInOrder = (goals: Record<string, Goal>) =>
+  Object.keys(goals).sort((a, b) => goals[b].at - goals[a].at)
+
+/** The ready steps of all goals: the started ones, then the others, both in the order of the goals. */
+export function readyInAll(goals: Record<string, Goal>, now: number) {
+  const ready = goalsInOrder(goals).flatMap((goal) =>
+    readySteps(goals[goal], now).map((step) => ({
+      goal,
+      step,
+      isStarted: goals[goal].doing === step,
+    }))
+  )
+  return [
+    ...ready.filter((x) => x.isStarted),
+    ...ready.filter((x) => !x.isStarted),
+  ]
+}
+
+/**
+ * When the time of a step came last, up to `now`. The same steps are ready then as now, so what a screen shows of them
+ * can stay until this or a goal changes.
+ */
+export function lastTimeCome(goals: Record<string, Goal>, now: number) {
+  let last = 0
+  for (const id in goals)
+    for (const x in goals[id].nodes) {
+      const { w } = goals[id].nodes[x]
+      if (w && w <= now && w > last) last = w
+    }
+  return last
+}
+
 /** The step and everything it is in the way of, directly or not. */
 function stepsAbove(g: Graph, id: string) {
   const blocked = new Map<string, string[]>()
