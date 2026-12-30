@@ -20,6 +20,33 @@ test("a file is kept only if its name changes with its contents", async ({
   expect(await cacheControl("/_next/static/chunks/missing.js")).toBe("no-store")
 })
 
+test("every startup image is there, in the pixels of its screen", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/")
+  const links = await page
+    .locator('link[rel="apple-touch-startup-image"]')
+    .evaluateAll((all) =>
+      (all as HTMLLinkElement[]).map(({ href, media }) => ({ href, media }))
+    )
+  expect(links).not.toEqual([])
+  // Without this, iOS ignores them all.
+  await expect(
+    page.locator('meta[name="apple-mobile-web-app-capable"]')
+  ).toHaveAttribute("content", "yes")
+
+  for (const { href, media } of links) {
+    const png = await (await request.get(href)).body()
+    const [width, height, ratio] = media.match(/\d+/g)!.map(Number)
+    const pixels = [width * ratio, height * ratio]
+    // iOS wants exactly this size, and says nothing when it leaves a picture out.
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)], href).toEqual(
+      media.includes("landscape") ? pixels.reverse() : pixels
+    )
+  }
+})
+
 test("a page can't be put in a frame, nor read as another type", async ({
   request,
 }) => {

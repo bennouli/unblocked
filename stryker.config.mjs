@@ -18,6 +18,7 @@ const config = {
     "lib/map-layout.ts",
     "lib/page-assets.ts",
     "lib/server.ts",
+    "lib/startup-images.ts",
     "lib/status.ts",
     "lib/sync-run.ts",
     "lib/sync-schedule.ts",

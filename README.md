@@ -24,7 +24,7 @@ pnpm openapi # writes docs/openapi.json, after a change to shared/protocol.ts or
 - `lib/sync-run.ts`, `lib/sync-schedule.ts`: one run of the sync, and when there is one
 - `lib/address-bar.ts`: leaving for Apple and noticing that the user is back
 - `lib/server.ts`, `lib/answers.ts`, `lib/account.ts`: requests to `/api`, reading the answers, signing in and out
-- `app/manifest.ts`, `lib/service-worker.js`: the installable app, see below
+- `app/manifest.ts`, `lib/service-worker.js`, `lib/startup-images.ts`: the installable app, see below
 - `shared/`: what the server and the app both need for sync: goal checks, request shapes, limits, the merge. Only
   `protocol.ts` and `openapi.ts` use zod
 - `docs/openapi.json`: the API for generating a client, written from `shared/`
@@ -40,7 +40,16 @@ The app can be installed, and after the first visit it opens without a network. 
 network first and falls back to the page it stored, so an update shows on the next visit. It needs HTTPS or localhost,
 and only runs in a production build: `pnpm build && pnpm start`. It leaves `/api` alone.
 
-The icons in `app/` and `public/` are all drawn from `app/icon.svg`. Export the PNGs again when you change it.
+The icons in `app/` and `public/`, and the startup images in `public/startup/`, are all drawn from the logo in
+`app/icon.svg`. Draw them again after a change to it:
+
+```sh
+node scripts/draw-icons.mjs   # needs the Chromium of the tests, see "Tests"
+```
+
+Android makes its own splash screen from the manifest. iOS shows a startup image instead, and only one of exactly the
+size of its screen. `lib/startup-images.ts` lists the screens: when a new iPhone or iPad has another size, add it there
+and draw again.
 
 ## Server
 
