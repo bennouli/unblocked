@@ -116,6 +116,7 @@ const WHAT = [
   "start",
   "stuck",
   "undo stuck",
+  "project",
 ]
 
 const edits = (maxLength: number) =>
@@ -169,6 +170,9 @@ function apply(before: Goal, list: Edit[], who: string): Goal {
     else if (what === "stuck") g.stuck[value > 1 ? "start" : "blocker"]++
     else if (what === "undo stuck")
       g.stuck.start = Math.max(0, g.stuck.start - 1)
+    else if (what === "project")
+      // Some the same on both devices, one that differs in the icon alone.
+      g.project = [undefined, ...PROJECTS][value]
     g.at += value
     g = tidyGoal(g)
   })
@@ -176,6 +180,12 @@ function apply(before: Goal, list: Edit[], who: string): Goal {
 }
 
 const start = goal({ goal: step() })
+
+const PROJECTS = [
+  { name: "Home", icon: "home" },
+  { name: "Home", icon: "heart" },
+  { name: "Work", icon: "work" },
+]
 
 /**
  * Any goal with some of the steps a to f. Two of these agree and disagree about far more than two devices would, which
@@ -198,8 +208,9 @@ const anyGoal: fc.Arbitrary<Goal> = fc
     doing: fc.nat(6),
     stuck: fc.record({ blocker: fc.nat(3), start: fc.nat(3) }),
     at: fc.nat(9),
+    project: fc.constantFrom(undefined, ...PROJECTS),
   })
-  .map(({ order, links, fields, doing, stuck, at }) => {
+  .map(({ order, links, fields, doing, stuck, at, project }) => {
     const ids = ["goal", ...order]
     const nodes: Goal["nodes"] = {}
     let i = 0
@@ -218,6 +229,7 @@ const anyGoal: fc.Arbitrary<Goal> = fc
       doing: started && !nodes[started].d ? started : null,
       stuck,
       at,
+      ...(project && { project }),
     })
   })
 
@@ -347,6 +359,10 @@ function expectNothingLost(base: Goal, stored: Goal, sent: Goal, result: Goal) {
     start: count("start"),
   })
   expect(result.at).toBe(Math.max(stored.at, sent.at))
+
+  const projectOf = (g: Goal) => JSON.stringify(g.project ?? null)
+  const moved = sides.filter((g) => projectOf(g) !== projectOf(base))
+  expect(projectOf(result)).toBe(projectOf(moved.at(-1) ?? base))
 
   const doing = sent.doing === base.doing ? stored.doing : sent.doing
   if (doing && !result.nodes[doing].d) expect(result.doing).toBe(doing)

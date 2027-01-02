@@ -36,7 +36,11 @@ export const isGoal = (value: unknown): value is Goal =>
   isObject(value.stuck) &&
   isNumber(value.stuck.blocker) &&
   isNumber(value.stuck.start) &&
-  isNumber(value.at)
+  isNumber(value.at) &&
+  (value.project === undefined ||
+    (isObject(value.project) &&
+      isText(value.project.name) &&
+      isText(value.project.icon)))
 
 export const isGoalOrNone = (value: unknown): value is Goal | null =>
   value === null || isGoal(value)

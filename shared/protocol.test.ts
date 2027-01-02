@@ -4,6 +4,7 @@ import { z } from "zod"
 import type { Goal } from "../lib/graph"
 import {
   MAX_CHANGES,
+  MAX_PROJECT_NAME_LENGTH,
   MAX_STEPS,
   MAX_STUCK,
   MAX_TEXT_LENGTH,
@@ -40,6 +41,7 @@ const goal = (): Goal => ({
   doing: "a",
   stuck: { blocker: 1, start: 0 },
   at: 7,
+  project: { name: "Home", icon: "home" },
 })
 
 /** The goal with one value replaced. */
@@ -69,6 +71,10 @@ describe("readGoal", () => {
     ["stuck.start", MAX_STUCK],
     ["stuck.blocker", 0],
     ["doing", null],
+    ["project", undefined],
+    ["project.name", " x "],
+    ["project.name", "👍".repeat(MAX_PROJECT_NAME_LENGTH)],
+    ["project.icon", "an-icon-from-later"],
   ])("accepts %s: %j", (path, value) => {
     expect(readGoal(goalWith(path, value)).ok).toBe(true)
   })
@@ -92,17 +98,24 @@ describe("readGoal", () => {
     ["nodes.a.w", 1.5],
     ["nodes.a.w", MAX_TIME + 1],
     ["nodes.a.w", Infinity],
-    ["nodes.a.x", 1],
     ["doing", undefined],
     ["doing", "gone"],
     ["stuck.start", -1],
     ["stuck.start", 0.5],
     ["stuck.blocker", MAX_STUCK + 1],
-    ["stuck.x", 1],
     ["at", NaN],
     ["at", -1],
     ["at", MAX_TIME + 1],
-    ["x", 1],
+    ["project", null],
+    ["project", "Home"],
+    ["project.name", undefined],
+    ["project.name", 1],
+    ["project.name", ""],
+    ["project.name", " \n\u00a0"],
+    ["project.name", "\ud83d"],
+    ["project.icon", undefined],
+    ["project.icon", ""],
+    ["project.icon", "Home"],
   ])("refuses %s: %j", (path, value) => {
     expect(readGoal(goalWith(path, value))).toEqual({
       ok: false,
@@ -114,14 +127,18 @@ describe("readGoal", () => {
     expect(readGoal(value)).toEqual({ ok: false, reason: "invalid" })
   })
 
-  test("refuses the name __proto__ wherever it is", () => {
+  test.each(["x", "nodes.a.x", "stuck.x", "project.x"])(
+    "ignores a field it doesn't know, %s, and leaves it out",
+    (path) => {
+      expect(readGoal(goalWith(path, 1))).toEqual({ ok: true, goal: goal() })
+    }
+  )
+
+  test("refuses the id __proto__ wherever it is", () => {
     const json = JSON.stringify(goal())
     const step = '{"t":"","n":[],"a":true,"d":false}'
     for (const text of [
       json.replace('"nodes":{', `"nodes":{"__proto__":${step},`),
-      json.replace('"a":{', '"a":{"__proto__":1,'),
-      json.replace('"stuck":{', '"stuck":{"__proto__":1,'),
-      json.replace("{", '{"__proto__":1,'),
       json.replace('["a"]', '["a","__proto__"]'),
       json.replace('"doing":"a"', '"doing":"__proto__"'),
     ]) {
@@ -130,9 +147,29 @@ describe("readGoal", () => {
     }
   })
 
+  test("leaves out a field named __proto__, like any it doesn't know", () => {
+    const json = JSON.stringify(goal())
+    for (const text of [
+      json.replace('"a":{', '"a":{"__proto__":1,'),
+      json.replace('"stuck":{', '"stuck":{"__proto__":1,'),
+      json.replace('"project":{', '"project":{"__proto__":1,'),
+      json.replace("{", '{"__proto__":1,'),
+    ]) {
+      expect(text).not.toBe(json)
+      const read = readGoal(JSON.parse(text))
+      expect(read).toEqual({ ok: true, goal: goal() })
+      expect(JSON.stringify(read.ok && read.goal)).toBe(json)
+    }
+  })
+
   test("has another reason for a goal over a limit", () => {
     const long = goalWith("nodes.a.t", "x".repeat(MAX_TEXT_LENGTH + 1))
     expect(readGoal(long)).toEqual({ ok: false, reason: "too-large" })
+    const name = "x".repeat(MAX_PROJECT_NAME_LENGTH + 1)
+    expect(readGoal(goalWith("project.name", name))).toEqual({
+      ok: false,
+      reason: "too-large",
+    })
   })
 })
 
@@ -166,7 +203,7 @@ describe("readSyncRequest", () => {
         change(2, { base: goalWith("root", "gone") }),
         change(3, { goal: long }),
         change(4, { goalId: "__proto__" }),
-        change(5, { x: 1 }),
+        change(5, { goal: goalWith("project.icon", "A") }),
         change(6, { goal: undefined }),
         change(7, { base: undefined }),
         change(8)
@@ -183,10 +220,15 @@ describe("readSyncRequest", () => {
     ])
   })
 
+  test("ignores fields it doesn't know, and leaves them out", () => {
+    expect(readSyncRequest({ changes: [change(1, { x: 1 })], x: 1 })).toEqual([
+      { ok: true, change: change(1) },
+    ])
+  })
+
   test.each<[string, unknown]>([
     ["no body", undefined],
     ["no list", {}],
-    ["an unknown field", { changes: [], x: 1 }],
     ["a change without an id", { changes: [change(1, { id: undefined })] }],
     ["a change with a bad id", { changes: [change(1, { id: "A" })] }],
     [
@@ -254,8 +296,12 @@ describe("readCursor", () => {
     `1-${MAX_VERSION}0`,
   ])("refuses %j", (since) => expect(readCursor({ since })).toBeNull())
 
-  test("refuses a query it doesn't know", () => {
-    expect(readCursor({ sinse: "1" })).toBeNull()
+  test("ignores a query it doesn't know", () => {
+    expect(readCursor({ sinse: "1" })).toEqual({ version: 0, purged: 0 })
+    expect(readCursor({ since: "1", x: "2" })).toEqual({
+      version: 1,
+      purged: 1,
+    })
   })
 })
 
@@ -364,9 +410,23 @@ describe("JSON Schema", () => {
       return [$ref, ...Object.keys($defs!).sort()]
     })
     expect(names).toEqual([
-      ["#/$defs/SyncRequest", "Change", "Goal", "Step", "SyncRequest"],
-      ["#/$defs/SyncResponse", "Goal", "Step", "SyncAnswer", "SyncResponse"],
-      ["#/$defs/GoalsPage", "Goal", "GoalsPage", "Step"],
+      [
+        "#/$defs/SyncRequest",
+        "Change",
+        "Goal",
+        "Project",
+        "Step",
+        "SyncRequest",
+      ],
+      [
+        "#/$defs/SyncResponse",
+        "Goal",
+        "Project",
+        "Step",
+        "SyncAnswer",
+        "SyncResponse",
+      ],
+      ["#/$defs/GoalsPage", "Goal", "GoalsPage", "Project", "Step"],
       ["#/$defs/Error", "Error"],
     ])
     expect(() => z.toJSONSchema(goalsQuerySchema)).not.toThrow()
@@ -379,5 +439,9 @@ describe("JSON Schema", () => {
       maxLength: MAX_TEXT_LENGTH,
     })
     expect(Step.properties!.n).toMatchObject({ uniqueItems: true })
+    const { Project } = z.toJSONSchema(goalSchema).$defs!
+    expect(Project.properties!.name).toMatchObject({
+      maxLength: MAX_PROJECT_NAME_LENGTH,
+    })
   })
 })

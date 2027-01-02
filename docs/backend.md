@@ -192,7 +192,7 @@ Apple, and one can't tell from every such address that it is one.
 
 ## Goals
 
-A goal is stored whole, as the JSON the app already uses (`Goal` in `lib/graph.ts`). The server checks every goal it is sent: known fields only, the root exists, links point to steps that exist, no loops, and limits on size, steps and text length. The checks are in
+A goal is stored whole, as the JSON the app already uses (`Goal` in `lib/graph.ts`). The server checks every goal it is sent: the root exists, links point to steps that exist, no loops, and limits on size, steps and text length. The checks are in
 `shared/protocol.ts` and `shared/goal.ts`, the limits with their reasons in `shared/limits.ts`.
 
 - Ids are 1 to 64 lower-case letters, digits and hyphens. Swift writes UUIDs in upper case, so it has to change them.
@@ -201,6 +201,17 @@ A goal is stored whole, as the JSON the app already uses (`Goal` in `lib/graph.t
   never blocks the one above it, is never started and has no time, and with `d` it is accepted rather than done. Without
   it a step has no `u`; `false` is refused. The goal itself can't be unattainable: a client ignores `u` there. The web app
   keeps the field but shows such a step like any other.
+- `project: { "name": "…", "icon": "…" }` says which project a goal belongs to. It is left out when the goal belongs to
+  none, never `null`. A project is known by its name alone, compared exactly: goals with the same `name` belong to the
+  same project. There is no record of projects: one exists while a goal names it. The name is up to 100 code points
+  (over that: `too-large`) and not blank (empty or only white space: `invalid`); clients trim it before they save it.
+  `icon` has the form of an id, and the server takes any such name, so that icons can be added later. A client shows its
+  default, `folder`, for one it doesn't know, and keeps the name as it is. The icons now are `folder`, `home`, `work`,
+  `heart`, `book`, `study`, `fitness`, `nature`, `art`, `music`, `tools`, `travel`, `shopping`, `people`, `star`, `idea`,
+  `games`, `money`, `health` and `code`. The web app keeps a goal's project but doesn't show it yet.
+- Fields that the server doesn't know are ignored, in a goal as anywhere else in a request to `/api/v1` or `POST /api/auth/sign-in/apple`, so that an app that is newer
+  or older than the server goes on syncing. They aren't stored, so no other device gets them, and a change that only
+  differs from its `base` in such a field changes nothing. An unknown value of a known field is still refused.
 - Goals are compared by content. The order of the steps means nothing, the order of a step's links does.
 - The app doesn't look at everything the server checks, such as a `doing` whose step is gone. So a client runs
   `tidyGoal` on a goal before it sends it, and keeps the result as its own.
@@ -302,6 +313,8 @@ The server merges, so that no client has to. If the stored goal equals `base`, t
   knows `u` ignores `doing` and `w` of such a step.
 - `doing`: like any field, but a step that is done is not being done. Then it is the stored one, or none.
 - `at`: the later one.
+- `project`: one value, name and icon together. If the sent goal has another project than `base`, or none where `base`
+  had one, it wins; otherwise the stored one stays. So taking a goal out of its project is a change like moving it.
 - The same new goal from two devices (`base` is null) merges by the same rules: nothing was deleted, so all steps of both
   stay.
 - The root of a goal never changes. If it differs, these are two goals under one id: `other-root`.
@@ -411,7 +424,8 @@ alone.
 What an app needs beyond the rules above. `docs/openapi.json` has every request and answer. It is generated from the schemas
 that the server checks with (`pnpm openapi`), a unit test fails when it is out of date, and the server tests hold every
 answer of the Worker to it. Changes within `/api/v1` only ever add: ignore fields you don't know, and treat an unknown error
-code by its status and an unknown reason by its `retry`.
+code by its status and an unknown reason by its `retry`. The server does the same with requests: it ignores a field it
+doesn't know, so an app may send one that a later server will understand. It won't be stored until then.
 
 **Every request** has `x-session: token`, also those before signing in, and once there is a token
 `authorization: Bearer <token>`. Send no `Origin`, and let `URLSession` keep no cookies.

@@ -11,6 +11,9 @@ export const MAX_ID_LENGTH = 64
  */
 export const MAX_TEXT_LENGTH = 1000
 
+/** Longest name of a project, in Unicode code points, counted like MAX_TEXT_LENGTH. */
+export const MAX_PROJECT_NAME_LENGTH = 100
+
 /** Steps per goal. The app opens and draws a goal of this size quickly, however its steps are linked. */
 export const MAX_STEPS = 1000
 

@@ -2,17 +2,20 @@
 // docs/openapi.json is generated from them (openapi.ts), so they stay expressible as JSON Schema. The rules for goals that
 // aren't are in goal.ts; readGoal and readSyncRequest check both, so read what comes from outside with those.
 //
-// Requests are strict: a field the server doesn't know would be lost without a word. Answers are not, because the API
-// may add to them, and old apps have to go on reading them.
+// Neither requests nor answers are strict. The server ignores a field it doesn't know, so that an app that is newer or
+// older than the server goes on syncing; such a field isn't stored. Clients ignore fields they don't know in answers,
+// because the API may add to them. The one exception is the start of signing in with Apple in a browser
+// (appleStartSchema), where Better Auth would act on fields that the server doesn't check.
 
 import { z } from "zod"
 
 import type { Goal } from "../lib/graph"
 import { APPLE_RETURNS } from "./apple"
-import { goalProblem, ID_PATTERN, isWellFormed } from "./goal"
+import { goalProblem, ID_PATTERN, isWellFormed, NOT_BLANK } from "./goal"
 import {
   MAX_CHANGES,
   MAX_LINKS,
+  MAX_PROJECT_NAME_LENGTH,
   MAX_STEPS,
   MAX_STUCK,
   MAX_TEXT_LENGTH,
@@ -30,7 +33,7 @@ const stuck = z.int().min(0).max(MAX_STUCK)
 // The limits on size in `meta` are only for the JSON Schema. goalProblem enforces them, so that a goal that is too large
 // gets another code than one that is broken.
 const stepSchema = z
-  .strictObject({
+  .object({
     t: z
       .string()
       .refine(isWellFormed)
@@ -53,8 +56,22 @@ const stepSchema = z
   })
   .meta({ id: "Step" })
 
+const projectSchema = z
+  .object({
+    name: z.string().regex(NOT_BLANK).refine(isWellFormed).meta({
+      description:
+        "What the project is called, and what it is known by: goals with the same name belong to the same project. Not blank; clients trim it.",
+      maxLength: MAX_PROJECT_NAME_LENGTH,
+    }),
+    icon: id.meta({
+      description:
+        "The name of its symbol (docs/backend.md). Show the default one, folder, for a name you don't know.",
+    }),
+  })
+  .meta({ id: "Project" })
+
 export const goalSchema = z
-  .strictObject({
+  .object({
     root: id.meta({ description: "The step that is the goal itself" }),
     nodes: z.record(id, stepSchema).meta({
       description: "The steps by id",
@@ -62,9 +79,13 @@ export const goalSchema = z
     }),
     doing: id.nullable().meta({ description: "The step being done now" }),
     stuck: z
-      .strictObject({ blocker: stuck, start: stuck })
+      .object({ blocker: stuck, start: stuck })
       .meta({ description: "How often a started step got stuck, by reason" }),
     at: time.meta({ description: "Last changed (ms)" }),
+    project: projectSchema.optional().meta({
+      description:
+        "What the goal belongs to. Left out when it belongs to no project, never null.",
+    }),
   })
   .meta({ id: "Goal" })
 
@@ -93,7 +114,7 @@ export function readGoal(value: unknown): ReadGoal {
 // ---- POST /api/v1/goals/sync
 
 export const changeSchema = z
-  .strictObject({
+  .object({
     id: id.meta({
       description:
         "Made by the client. Sending a change again with the same id has the effect of once.",
@@ -109,7 +130,7 @@ export const changeSchema = z
 export type Change = z.infer<typeof changeSchema>
 
 export const syncRequestSchema = z
-  .strictObject({
+  .object({
     changes: z.array(changeSchema).max(MAX_CHANGES).meta({
       description: "At most one per goal",
     }),
@@ -143,7 +164,7 @@ type ReadChange =
 
 const hasOneTwice = (names: string[]) => new Set(names).size < names.length
 
-const envelopeSchema = z.strictObject({
+const envelopeSchema = z.object({
   changes: z.array(z.looseObject({ id })).max(MAX_CHANGES),
 })
 
@@ -245,7 +266,7 @@ const cursor = z.string().regex(/^[0-9]{1,15}(-[0-9]{1,15})?$/)
 export const cursorText = ({ version, purged }: Cursor) =>
   purged > version ? `${version}-${purged}` : `${version}`
 
-export const goalsQuerySchema = z.strictObject({
+export const goalsQuerySchema = z.object({
   since: cursor
     .optional()
     .meta({ description: "The cursor of the last answer" }),
@@ -310,7 +331,7 @@ export const enterCodeSchema = z
 
 /** `POST /api/auth/sign-in/apple`: what the iOS app got from Apple. */
 export const appleSignInSchema = z
-  .strictObject({
+  .object({
     identityToken: z.string().min(1).meta({
       description: "`ASAuthorizationAppleIDCredential.identityToken`, as text",
     }),
@@ -325,7 +346,10 @@ export const appleSignInSchema = z
   })
   .meta({ id: "AppleSignIn" })
 
-/** `POST /api/auth/sign-in/social`: a browser is about to go to Apple. */
+/**
+ * `POST /api/auth/sign-in/social`: a browser is about to go to Apple. Strict, unlike every other request: Better Auth
+ * takes much more here, such as other places to go back to, and only the web app, which comes with the server, sends it.
+ */
 export const appleStartSchema = z
   .strictObject({
     provider: z.literal("apple"),

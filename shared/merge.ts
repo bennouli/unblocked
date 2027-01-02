@@ -3,7 +3,7 @@
 // lists its steps makes no difference.
 
 import type { Goal, Step } from "../lib/graph"
-import { goalProblem, reach, sameGoal } from "./goal"
+import { goalProblem, reach, sameGoal, sameProject } from "./goal"
 import { MAX_STUCK } from "./limits"
 
 export type Merged =
@@ -218,6 +218,11 @@ function mergeGoals(base: Goal | null, stored: Goal, sent: Goal): Goal {
     stored.doing,
   ].find(canDo)
 
+  // A project is one value, name and icon together.
+  const project = sameProject(sent.project, base?.project)
+    ? stored.project
+    : sent.project
+
   return {
     root,
     nodes,
@@ -231,6 +236,7 @@ function mergeGoals(base: Goal | null, stored: Goal, sent: Goal): Goal {
       start: addUp(base?.stuck.start, stored.stuck.start, sent.stuck.start),
     },
     at: Math.max(stored.at, sent.at),
+    ...(project && { project }),
   }
 }
 

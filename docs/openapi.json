@@ -595,8 +595,24 @@
             "const": true
           }
         },
-        "required": ["t", "n", "a", "d"],
-        "additionalProperties": false
+        "required": ["t", "n", "a", "d"]
+      },
+      "Project": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "What the project is called, and what it is known by: goals with the same name belong to the same project. Not blank; clients trim it.",
+            "maxLength": 100
+          },
+          "icon": {
+            "type": "string",
+            "pattern": "^(?!constructor$)[0-9a-z-]{1,64}$",
+            "description": "The name of its symbol (docs/backend.md). Show the default one, folder, for a name you don't know."
+          }
+        },
+        "required": ["name", "icon"]
       },
       "Goal": {
         "type": "object",
@@ -637,7 +653,6 @@
               "start": { "type": "integer", "minimum": 0, "maximum": 1000000 }
             },
             "required": ["blocker", "start"],
-            "additionalProperties": false,
             "description": "How often a started step got stuck, by reason"
           },
           "at": {
@@ -645,10 +660,13 @@
             "minimum": 0,
             "maximum": 8640000000000000,
             "description": "Last changed (ms)"
+          },
+          "project": {
+            "description": "What the goal belongs to. Left out when it belongs to no project, never null.",
+            "$ref": "#/components/schemas/Project"
           }
         },
-        "required": ["root", "nodes", "doing", "stuck", "at"],
-        "additionalProperties": false
+        "required": ["root", "nodes", "doing", "stuck", "at"]
       },
       "Change": {
         "type": "object",
@@ -677,8 +695,7 @@
             "description": "null deletes it"
           }
         },
-        "required": ["id", "goalId", "base", "goal"],
-        "additionalProperties": false
+        "required": ["id", "goalId", "base", "goal"]
       },
       "SyncRequest": {
         "type": "object",
@@ -690,8 +707,7 @@
             "description": "At most one per goal"
           }
         },
-        "required": ["changes"],
-        "additionalProperties": false
+        "required": ["changes"]
       },
       "SyncAnswer": {
         "oneOf": [
@@ -876,8 +892,7 @@
             "description": "The random text that the app made for this sign-in. Apple was given its SHA-256 in lower-case hex, not the text."
           }
         },
-        "required": ["identityToken", "authorizationCode", "nonce"],
-        "additionalProperties": false
+        "required": ["identityToken", "authorizationCode", "nonce"]
       },
       "AppleStart": {
         "type": "object",

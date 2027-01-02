@@ -19,12 +19,20 @@ export type Step = {
 
 export type Graph = { root: string; nodes: Record<string, Step> }
 
+/**
+ * What a goal belongs to. A project is known by its name alone, and there is one while a goal names it. `icon` names
+ * a symbol; a client shows its default one, `folder`, for a name it doesn't know.
+ */
+export type Project = { name: string; icon: string }
+
 export type Goal = Graph & {
   doing: string | null
   /** how often a started step got stuck, by reason */
   stuck: { blocker: number; start: number }
   /** last changed (ms) */
   at: number
+  /** Left out when the goal belongs to no project, never null. The web app keeps it but doesn't show it yet. */
+  project?: Project
 }
 
 export type StepState = "done" | "ask" | "blocked" | "later" | "ready"

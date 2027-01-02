@@ -1,7 +1,7 @@
 import * as fc from "fast-check"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
-import { saveEntry } from "../lib/goal-storage"
+import { loadEntries, saveEntry } from "../lib/goal-storage"
 import * as store from "../lib/goal-store"
 import {
   linkableSteps,
@@ -26,6 +26,7 @@ import {
   MAX_GOAL_BYTES,
   MAX_ID_LENGTH,
   MAX_LINKS,
+  MAX_PROJECT_NAME_LENGTH,
   MAX_STEPS,
   MAX_TEXT_LENGTH,
   MAX_TIME,
@@ -138,6 +139,13 @@ describe("goalProblem", () => {
     expect(goalProblem(text("👍".repeat(MAX_TEXT_LENGTH)))).toBeNull()
     expect(goalProblem(text("x".repeat(MAX_TEXT_LENGTH + 1)))).toBe("too-large")
 
+    const named = (name: string) =>
+      goal({ goal: step() }, { project: { name, icon: "home" } })
+    expect(goalProblem(named("👍".repeat(MAX_PROJECT_NAME_LENGTH)))).toBeNull()
+    expect(goalProblem(named("x".repeat(MAX_PROJECT_NAME_LENGTH + 1)))).toBe(
+      "too-large"
+    )
+
     expect(goalProblem(chain(MAX_STEPS))).toBeNull()
     expect(goalProblem(chain(MAX_STEPS + 1))).toBe("too-large")
 
@@ -179,7 +187,7 @@ describe("goalProblem", () => {
 describe("sameGoal", () => {
   const one = goal(
     { goal: step(["a", "b"]), a: step([], { w: 1 }), b: step() },
-    { doing: "a" }
+    { doing: "a", project: { name: "Home", icon: "home" } }
   )
 
   test("goes by content, not by the order of the steps", () => {
@@ -195,12 +203,15 @@ describe("sameGoal", () => {
     ["another time of change", { ...one, at: 1 }],
     ["another counter", { ...one, stuck: { blocker: 1, start: 0 } }],
     ["the other counter", { ...one, stuck: { blocker: 0, start: 1 } }],
+    ["no project", { ...one, project: undefined }],
+    ["another project", { ...one, project: { name: "Work", icon: "home" } }],
+    ["another icon", { ...one, project: { name: "Home", icon: "work" } }],
     ["one step more", { ...one, nodes: { ...one.nodes, c: step() } }],
     [
       "another step",
       goal(
         { goal: step(["a", "b"]), a: step([], { w: 1 }), c: step() },
-        { doing: "a" }
+        { doing: "a", project: one.project }
       ),
     ],
     ...(
@@ -231,7 +242,12 @@ describe("tidyGoal", () => {
         a: step(["b"], { a: false, w: MAX_TIME, u: true }),
         b: step([], { d: true, w: 0 }),
       },
-      { doing: "a", stuck: { blocker: 1, start: 2 }, at: MAX_TIME }
+      {
+        doing: "a",
+        stuck: { blocker: 1, start: 2 },
+        at: MAX_TIME,
+        project: { name: " 👍 ", icon: "x".repeat(MAX_ID_LENGTH) },
+      }
     )
     const before = structuredClone(fine)
     expect(tidyGoal(fine)).toEqual(before)
@@ -287,6 +303,28 @@ describe("tidyGoal", () => {
     }
     expect(tidyGoal(extra)).toStrictEqual(goal({ goal: step() }))
   })
+
+  test("repairs the name of a project, and drops a project it can't repair", () => {
+    const tidy = (project: object) =>
+      tidyGoal(goal({ goal: step() }, { project } as Partial<Goal>)).project
+    expect(tidy({ name: "a\ud83d", icon: "home", x: 1 })).toStrictEqual({
+      name: "a\ufffd",
+      icon: "home",
+    })
+    expect(
+      tidy({ name: "👍".repeat(MAX_PROJECT_NAME_LENGTH + 1), icon: "home" })
+    ).toEqual({ name: "👍".repeat(MAX_PROJECT_NAME_LENGTH), icon: "home" })
+    for (const project of [
+      { name: "", icon: "home" },
+      { name: " \n\u00a0", icon: "home" },
+      { name: "Home", icon: "" },
+      { name: "Home", icon: "Home" },
+      { name: "Home", icon: "x".repeat(MAX_ID_LENGTH + 1) },
+    ])
+      expect(tidyGoal(goal({ goal: step() }, { project }))).toStrictEqual(
+        goal({ goal: step() })
+      )
+  })
 })
 
 // The real store, so that this test notices when the app starts to save something else.
@@ -295,7 +333,7 @@ vi.mock("../lib/goal-storage", () => ({
     current: { id: "ann", email: "", key: "" },
     parked: [],
   }),
-  loadEntries: () => ({}),
+  loadEntries: vi.fn(() => ({})),
   // The store goes by what it has itself when this is blocked.
   loadEntry: () => {
     throw new Error("SecurityError")
@@ -306,12 +344,13 @@ vi.mock("../lib/goal-storage", () => ({
 }))
 
 describe("what the app saves", () => {
+  let leave = () => {}
   beforeEach(() => {
     vi.stubGlobal("window", { scrollTo: () => {}, addEventListener() {} })
     vi.stubGlobal("document", { addEventListener() {} })
     vi.stubGlobal("location", { search: "" })
     vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")))
-    const leave = store.subscribe(() => {})
+    leave = store.subscribe(() => {})
     return () => {
       leave()
       vi.unstubAllGlobals()
@@ -356,6 +395,24 @@ describe("what the app saves", () => {
       () => store.undo(),
     ][what % 11]()
   }
+
+  test("keeps the project of a goal that is edited", () => {
+    const saved = vi.mocked(saveEntry)
+    const project = { name: "Home", icon: "an-icon-from-later" }
+    vi.mocked(loadEntries).mockReturnValueOnce({
+      g: { goal: goal({ goal: step() }, { project }) },
+    })
+    // Opens the store again, to read the entries.
+    leave()
+    leave = store.subscribe(() => {})
+    store.openGoal("g")
+    store.rename("goal", "Renamed")
+    expect(saved.mock.lastCall![2]!.goal).toMatchObject({
+      nodes: { goal: { t: "Renamed" } },
+      project,
+    })
+    saved.mockClear()
+  })
 
   test("is accepted as it is", () => {
     const saved = vi.mocked(saveEntry)

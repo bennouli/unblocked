@@ -2,11 +2,12 @@
 // No zod here, so that the web app can use this without loading it. Nothing here is recursive: a goal from
 // outside must not be able to overflow the stack.
 
-import type { Goal, Step } from "../lib/graph"
+import type { Goal, Project, Step } from "../lib/graph"
 import {
   MAX_GOAL_BYTES,
   MAX_ID_LENGTH,
   MAX_LINKS,
+  MAX_PROJECT_NAME_LENGTH,
   MAX_STEPS,
   MAX_TEXT_LENGTH,
   MAX_TIME,
@@ -24,6 +25,9 @@ export const ID_PATTERN = new RegExp(
 const HALF_CHARACTER = /[\uD800-\uDFFF]/gu
 
 export const isWellFormed = (text: string) => text.search(HALF_CHARACTER) === -1
+
+/** A name of a project needs something in it other than white space. Clients trim it. */
+export const NOT_BLANK = /\S/
 
 /** Every id that can be reached from `from`, itself included, nearest first. */
 export function reach(
@@ -82,6 +86,7 @@ export function goalProblem(goal: Goal): "invalid" | "too-large" | null {
     steps.some(
       ({ t, n }) => n.length > MAX_LINKS || [...t].length > MAX_TEXT_LENGTH
     ) ||
+    [...(goal.project?.name ?? "")].length > MAX_PROJECT_NAME_LENGTH ||
     goalBytes(goal) > MAX_GOAL_BYTES
   )
     return "too-large"
@@ -100,6 +105,10 @@ const sameStep = (a: Step, b: Step | undefined) =>
   a.u === b.u &&
   sameList(a.n, b.n)
 
+/** Whether two goals belong to the same project, or both to none. */
+export const sameProject = (a: Project | undefined, b: Project | undefined) =>
+  a?.name === b?.name && a?.icon === b?.icon
+
 /** Whether two goals have the same content. The order of the steps means nothing: other languages don't keep it. */
 export function sameGoal(a: Goal | null, b: Goal | null) {
   if (!a || !b) return a === b
@@ -110,6 +119,7 @@ export function sameGoal(a: Goal | null, b: Goal | null) {
     a.at === b.at &&
     a.stuck.blocker === b.stuck.blocker &&
     a.stuck.start === b.stuck.start &&
+    sameProject(a.project, b.project) &&
     ids.length === Object.keys(b.nodes).length &&
     ids.every((id) => sameStep(a.nodes[id], b.nodes[id]))
   )
@@ -118,8 +128,16 @@ export function sameGoal(a: Goal | null, b: Goal | null) {
 const isTime = (ms: number | undefined): ms is number =>
   Number.isInteger(ms) && ms! >= 0 && ms! <= MAX_TIME
 
-const tidyText = (t: string) =>
-  [...t.replace(HALF_CHARACTER, "\uFFFD")].slice(0, MAX_TEXT_LENGTH).join("")
+const tidyText = (t: string, max = MAX_TEXT_LENGTH) =>
+  [...t.replace(HALF_CHARACTER, "\uFFFD")].slice(0, max).join("")
+
+/** The project as the server takes it, or none if its name is blank or its icon no name. */
+function tidyProject(project: Project | undefined): Project | undefined {
+  if (!project) return
+  const name = tidyText(project.name, MAX_PROJECT_NAME_LENGTH)
+  const { icon } = project
+  if (NOT_BLANK.test(name) && ID_PATTERN.test(icon)) return { name, icon }
+}
 
 /**
  * The links of the steps that are connected to the goal, without repeated ones, ones to missing steps and ones
@@ -151,7 +169,8 @@ function tidyLinks({ root, nodes }: Goal) {
 /**
  * Makes a goal that the app saved one that the server accepts, unless it is over a limit on size. Run it before
  * sending a goal; it changes nothing about a goal that is fine. It repairs what the app doesn't look at: a `doing`
- * or a link whose step is gone, steps that nothing links to, half characters, times that are none.
+ * or a link whose step is gone, steps that nothing links to, half characters, times that are none, a project without a
+ * name or with an icon that is none.
  */
 export function tidyGoal(goal: Goal): Goal {
   const links = tidyLinks(goal)
@@ -169,11 +188,13 @@ export function tidyGoal(goal: Goal): Goal {
       }
   }
   const { root, doing, stuck, at } = goal
+  const project = tidyProject(goal.project)
   return {
     root,
     nodes,
     doing: doing !== null && links.has(doing) ? doing : null,
     stuck: { blocker: stuck.blocker, start: stuck.start },
     at: isTime(at) ? at : 0,
+    ...(project && { project }),
   }
 }

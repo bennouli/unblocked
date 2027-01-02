@@ -449,8 +449,7 @@ describe("the iOS app", () => {
     { nonce: undefined },
     { nonce: "too-short" },
     { nonce: 1 },
-    { user: { name: "Ann" } },
-  ])("has to send everything, and nothing else (%o)", async (wrong) => {
+  ])("has to send everything (%o)", async (wrong) => {
     const phone = withApple().phone()
     const body = { ...(await apple.forApp(newPerson())), ...wrong }
     expect(await codeOf(await phone.post(FROM_APP, body))).toEqual([
@@ -458,6 +457,14 @@ describe("the iOS app", () => {
       "VALIDATION_ERROR",
     ])
     expect(apple.asked).toEqual([])
+  })
+
+  // So that an app that is newer than the server can still sign in.
+  test("ignores fields it doesn't know", async () => {
+    const phone = withApple().phone()
+    const body = { ...(await apple.forApp(newPerson())), user: { name: "Ann" } }
+    expect((await phone.post(FROM_APP, body)).status).toBe(200)
+    expect(await nameOf((await phone.user())!.id)).toBe("")
   })
 
   test("hears that Apple is to blame, and can try again", async () => {

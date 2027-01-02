@@ -122,6 +122,17 @@ describe("syncing", () => {
     expect((await readAll(client)).goals[0].goal).toEqual(made)
   })
 
+  test("a project is stored with the goal, a field the server doesn't know isn't", async () => {
+    const client = await signIn(server())
+    const made = { ...goal("Write"), project: { name: "Home", icon: "home" } }
+    const sent = { ...change("a", null, { ...made, x: 1 } as Goal), x: 1 }
+    const answer = await client.post(SYNC, { changes: [sent], x: 1 })
+    expect(answer.status).toBe(200)
+    // As sent, not as the schema reads it: that would leave out `x` too.
+    const page = (await (await client.goals()).json()) as GoalsPage
+    expect(page.goals[0].goal).toStrictEqual(made)
+  })
+
   test("changes are applied in order, and a refused one leaves the others alone", async () => {
     const client = await signIn(server())
     const big = goal("x".repeat(1001))
@@ -726,14 +737,11 @@ describe("reading page by page", () => {
     ])
   })
 
-  test.each(["since=x", "since=", "sinse=1"])(
-    "%s is no cursor",
-    async (query) => {
-      const client = await signIn(server())
-      const answer = await client.get(`/api/v1/goals?${query}`)
-      expect(await error(answer)).toEqual([400, { error: "bad-request" }])
-    }
-  )
+  test.each(["since=x", "since="])("%s is no cursor", async (query) => {
+    const client = await signIn(server())
+    const answer = await client.get(`/api/v1/goals?${query}`)
+    expect(await error(answer)).toEqual([400, { error: "bad-request" }])
+  })
 
   test("a cursor that the account never gave out is expired", async () => {
     const client = await signIn(server())

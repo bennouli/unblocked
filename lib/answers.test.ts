@@ -19,6 +19,7 @@ const goal: Goal = {
   doing: "s",
   stuck: { blocker: 0, start: 1 },
   at: 7,
+  project: { name: "Home", icon: "home" },
 }
 
 /** Everything that JSON can hold in place of what is right. */
@@ -48,10 +49,12 @@ describe("a goal", () => {
   test("isn't one with a field that is missing or of another kind", () => {
     let count = 0
     for (const other of broken(goal)) {
-      const { doing, nodes } = (other ?? {}) as Goal
+      const { doing, nodes, project } = (other ?? {}) as Goal
       // These may be missing.
       if (doing === null || (nodes?.s && nodes.s.w === undefined)) continue
       if (nodes?.s && nodes.s.u === undefined) continue
+      if (Object.hasOwn(Object(other), "project") && project === undefined)
+        continue
       count++
       expect(isGoal(other), JSON.stringify(other)).toBe(false)
     }
