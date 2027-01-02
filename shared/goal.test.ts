@@ -23,11 +23,13 @@ import {
   tidyGoal,
 } from "./goal"
 import {
+  MAX_DESCRIPTION_LENGTH,
   MAX_GOAL_BYTES,
   MAX_ID_LENGTH,
   MAX_LINKS,
   MAX_PROJECT_NAME_LENGTH,
   MAX_STEPS,
+  MAX_TASKS,
   MAX_TEXT_LENGTH,
   MAX_TIME,
 } from "./limits"
@@ -110,6 +112,25 @@ describe("goalProblem", () => {
     ],
     ["a started step", goal({ goal: step() }, { doing: "goal" })],
     ["a step that nothing links to", goal({ goal: step(), loose: step() })],
+    [
+      "a description and tasks",
+      goal({
+        goal: step([], {
+          x: "More",
+          k: [
+            { i: "a", t: "", d: false },
+            { i: "b", t: "B", d: true },
+          ],
+        }),
+      }),
+    ],
+    [
+      "the same task id in two steps",
+      goal({
+        goal: step(["a"], { k: [{ i: "a", t: "", d: false }] }),
+        a: step([], { k: [{ i: "a", t: "", d: false }] }),
+      }),
+    ],
   ])("finds nothing wrong with %s", (_, g) => {
     expect(goalProblem(g)).toBeNull()
   })
@@ -130,6 +151,18 @@ describe("goalProblem", () => {
       "a loop that nothing links to",
       goal({ goal: step(), a: step(["b"]), b: step(["a"]) }),
     ],
+    [
+      "a task id twice in one step",
+      goal({
+        goal: step([], {
+          k: [
+            { i: "a", t: "one", d: false },
+            { i: "b", t: "two", d: false },
+            { i: "a", t: "three", d: true },
+          ],
+        }),
+      }),
+    ],
   ])("calls %s invalid", (_, g) => {
     expect(goalProblem(g)).toBe("invalid")
   })
@@ -138,6 +171,31 @@ describe("goalProblem", () => {
     const text = (t: string) => goal({ goal: step([], { t }) })
     expect(goalProblem(text("👍".repeat(MAX_TEXT_LENGTH)))).toBeNull()
     expect(goalProblem(text("x".repeat(MAX_TEXT_LENGTH + 1)))).toBe("too-large")
+
+    const described = (x: string) => goal({ goal: step([], { x }) })
+    expect(
+      goalProblem(described("👍".repeat(MAX_DESCRIPTION_LENGTH)))
+    ).toBeNull()
+    expect(goalProblem(described("x".repeat(MAX_DESCRIPTION_LENGTH + 1)))).toBe(
+      "too-large"
+    )
+
+    const tasks = (count: number, t = "") =>
+      goal({
+        goal: step([], {
+          k: Array.from({ length: count }, (_, i) => ({
+            i: `t${i}`,
+            t,
+            d: false,
+          })),
+        }),
+      })
+    expect(goalProblem(tasks(MAX_TASKS))).toBeNull()
+    expect(goalProblem(tasks(MAX_TASKS + 1))).toBe("too-large")
+    expect(goalProblem(tasks(1, "👍".repeat(MAX_TEXT_LENGTH)))).toBeNull()
+    expect(goalProblem(tasks(1, "x".repeat(MAX_TEXT_LENGTH + 1)))).toBe(
+      "too-large"
+    )
 
     const named = (name: string) =>
       goal({ goal: step() }, { project: { name, icon: "home" } })
@@ -185,8 +243,16 @@ describe("goalProblem", () => {
 })
 
 describe("sameGoal", () => {
+  const tasks = [
+    { i: "t1", t: "one", d: false },
+    { i: "t2", t: "two", d: true },
+  ]
   const one = goal(
-    { goal: step(["a", "b"]), a: step([], { w: 1 }), b: step() },
+    {
+      goal: step(["a", "b"], { x: "More", k: tasks }),
+      a: step([], { w: 1 }),
+      b: step(),
+    },
     { doing: "a", project: { name: "Home", icon: "home" } }
   )
 
@@ -210,23 +276,38 @@ describe("sameGoal", () => {
     [
       "another step",
       goal(
-        { goal: step(["a", "b"]), a: step([], { w: 1 }), c: step() },
+        {
+          goal: step(["a", "b"], { x: "More", k: tasks }),
+          a: step([], { w: 1 }),
+          c: step(),
+        },
         { doing: "a", project: one.project }
       ),
     ],
     ...(
       [
-        ["text", step(["a", "b"], { t: "x" })],
-        ["answer", step(["a", "b"], { a: false })],
-        ["done", step(["a", "b"], { d: true })],
-        ["time", step(["a", "b"], { w: 1 })],
-        ["unattainable", step(["a", "b"], { u: true })],
-        ["links", step(["a"])],
-        ["order of links", step(["b", "a"])],
-      ] as const
-    ).map(([what, root]): [string, Goal] => [
+        ["text", { t: "x" }],
+        ["answer", { a: false }],
+        ["done", { d: true }],
+        ["time", { w: 1 }],
+        ["unattainable", { u: true }],
+        ["links", { n: ["a"] }],
+        ["order of links", { n: ["b", "a"] }],
+        ["description", { x: "Less" }],
+        ["lack of a description", { x: undefined }],
+        ["lack of tasks", { k: undefined }],
+        ["task more", { k: [...tasks, { i: "t3", t: "", d: false }] }],
+        ["order of tasks", { k: [tasks[1], tasks[0]] }],
+        ["task id", { k: [{ ...tasks[0], i: "t3" }, tasks[1]] }],
+        ["task text", { k: [{ ...tasks[0], t: "x" }, tasks[1]] }],
+        ["task done", { k: [{ ...tasks[0], d: true }, tasks[1]] }],
+      ] satisfies [string, Partial<Step>][]
+    ).map(([what, fields]): [string, Goal] => [
       `another ${what}`,
-      { ...one, nodes: { ...one.nodes, goal: root } },
+      {
+        ...one,
+        nodes: { ...one.nodes, goal: { ...one.nodes.goal, ...fields } },
+      },
     ]),
   ])("tells %s apart", (_, other) => {
     expect(sameGoal(one, other)).toBe(false)
@@ -238,7 +319,14 @@ describe("tidyGoal", () => {
   test("changes nothing about a goal that is fine", () => {
     const fine = goal(
       {
-        goal: step(["a", "b"], { t: "👍" }),
+        goal: step(["a", "b"], {
+          t: "👍",
+          x: "👍\nmore",
+          k: [
+            { i: "t2", t: "", d: true },
+            { i: "t1", t: " 👍 ", d: false },
+          ],
+        }),
         a: step(["b"], { a: false, w: MAX_TIME, u: true }),
         b: step([], { d: true, w: 0 }),
       },
@@ -297,11 +385,49 @@ describe("tidyGoal", () => {
         goal({ goal: step() })
       )
     const extra = {
-      ...goal({ goal: { ...step(), x: 1 } as Step }),
+      ...goal({ goal: { ...step(), unknown: 1 } as Step }),
       stuck: { blocker: 0, start: 0, x: 1 },
       x: 1,
     }
     expect(tidyGoal(extra)).toStrictEqual(goal({ goal: step() }))
+  })
+
+  test("repairs a description and tasks, and leaves out what is empty", () => {
+    const tidy = (fields: object) =>
+      tidyGoal(goal({ goal: step([], fields as Partial<Step>) })).nodes.goal
+    expect(tidy({ x: "", k: [] })).toStrictEqual(step())
+    expect(tidy({ x: "a\ud83d" }).x).toBe("a\ufffd")
+    expect(tidy({ x: "👍".repeat(MAX_DESCRIPTION_LENGTH + 1) }).x).toBe(
+      "👍".repeat(MAX_DESCRIPTION_LENGTH)
+    )
+    expect(
+      tidy({
+        k: [
+          { i: "a", t: "a\udc4d", d: false, x: 1 },
+          { i: "b", t: "👍".repeat(MAX_TEXT_LENGTH + 1), d: true },
+          { i: "a", t: "the same id again", d: true },
+          { i: "A", t: "no id", d: false },
+          { i: "constructor", t: "no id either", d: false },
+        ],
+      }).k
+    ).toStrictEqual([
+      { i: "a", t: "a\ufffd", d: false },
+      { i: "b", t: "👍".repeat(MAX_TEXT_LENGTH), d: true },
+    ])
+    expect(tidy({ k: [{ i: "A", t: "no id", d: false }] })).toStrictEqual(
+      step()
+    )
+  })
+
+  test("leaves too many tasks for goalProblem to find", () => {
+    const k = Array.from({ length: MAX_TASKS + 1 }, (_, i) => ({
+      i: `t${i}`,
+      t: "",
+      d: false,
+    }))
+    const many = goal({ goal: step([], { k }) })
+    expect(tidyGoal(many)).toEqual(many)
+    expect(goalProblem(tidyGoal(many))).toBe("too-large")
   })
 
   test("repairs the name of a project, and drops a project it can't repair", () => {
@@ -396,19 +522,32 @@ describe("what the app saves", () => {
     ][what % 11]()
   }
 
-  test("keeps the project of a goal that is edited", () => {
+  test("keeps the project, descriptions and tasks of a goal that is edited", () => {
     const saved = vi.mocked(saveEntry)
     const project = { name: "Home", icon: "an-icon-from-later" }
+    const x = "What it means"
+    const k = [{ i: "t", t: "A task", d: true }]
     vi.mocked(loadEntries).mockReturnValueOnce({
-      g: { goal: goal({ goal: step() }, { project }) },
+      g: {
+        goal: goal(
+          { goal: step(["a"], { x, k }), a: step([], { x, k }) },
+          { project }
+        ),
+      },
     })
     // Opens the store again, to read the entries.
     leave()
     leave = store.subscribe(() => {})
     store.openGoal("g")
     store.rename("goal", "Renamed")
+    store.finish("a")
+    store.reopen("a")
+    store.setTime("a", Date.now() + 1e6)
+    store.start("a")
+    store.hitBlocker("a")
+    store.addBlocker("a", "New")
     expect(saved.mock.lastCall![2]!.goal).toMatchObject({
-      nodes: { goal: { t: "Renamed" } },
+      nodes: { goal: { t: "Renamed", x, k }, a: { x, k } },
       project,
     })
     saved.mockClear()

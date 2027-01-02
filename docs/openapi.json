@@ -564,6 +564,19 @@
       }
     },
     "schemas": {
+      "Task": {
+        "type": "object",
+        "properties": {
+          "i": {
+            "type": "string",
+            "pattern": "^(?!constructor$)[0-9a-z-]{1,64}$",
+            "description": "Id, unique within the step"
+          },
+          "t": { "type": "string", "description": "Text", "maxLength": 1000 },
+          "d": { "type": "boolean", "description": "Done" }
+        },
+        "required": ["i", "t", "d"]
+      },
       "Step": {
         "type": "object",
         "properties": {
@@ -593,6 +606,19 @@
             "description": "Unattainable: nothing one can simply do, such as a fear. Left out when it isn't, never false.",
             "type": "boolean",
             "const": true
+          },
+          "x": {
+            "description": "Description: what the step means, in more words. Left out when there is none, never \"\".",
+            "maxLength": 5000,
+            "type": "string",
+            "minLength": 1
+          },
+          "k": {
+            "description": "Tasks: a checklist inside the step, in order. They never block anything and never change the step's state. Left out when there are none, never []. Their ids are unique within the step.",
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Task" }
           }
         },
         "required": ["t", "n", "a", "d"]

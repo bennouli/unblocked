@@ -15,6 +15,9 @@ const isText = (value: unknown) => typeof value === "string"
 const isNumber = (value: unknown) => typeof value === "number"
 const isFlag = (value: unknown) => typeof value === "boolean"
 
+const isTask = (value: unknown) =>
+  isObject(value) && isText(value.i) && isText(value.t) && isFlag(value.d)
+
 const isStep = (value: unknown) =>
   isObject(value) &&
   isText(value.t) &&
@@ -23,7 +26,9 @@ const isStep = (value: unknown) =>
   isFlag(value.a) &&
   isFlag(value.d) &&
   (value.w === undefined || isNumber(value.w)) &&
-  (value.u === undefined || value.u === true)
+  (value.u === undefined || value.u === true) &&
+  (value.x === undefined || isText(value.x)) &&
+  (value.k === undefined || (Array.isArray(value.k) && value.k.every(isTask)))
 
 /** Whether the app can show this as a goal. */
 export const isGoal = (value: unknown): value is Goal =>

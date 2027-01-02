@@ -2,13 +2,15 @@
 // No zod here, so that the web app can use this without loading it. Nothing here is recursive: a goal from
 // outside must not be able to overflow the stack.
 
-import type { Goal, Project, Step } from "../lib/graph"
+import type { Goal, Project, Step, Task } from "../lib/graph"
 import {
+  MAX_DESCRIPTION_LENGTH,
   MAX_GOAL_BYTES,
   MAX_ID_LENGTH,
   MAX_LINKS,
   MAX_PROJECT_NAME_LENGTH,
   MAX_STEPS,
+  MAX_TASKS,
   MAX_TEXT_LENGTH,
   MAX_TIME,
 } from "./limits"
@@ -78,13 +80,19 @@ export function goalProblem(goal: Goal): "invalid" | "too-large" | null {
     !exists(root) ||
     (doing !== null && !exists(doing)) ||
     steps.some(({ n }) => new Set(n).size < n.length || !n.every(exists)) ||
+    steps.some(({ k = [] }) => new Set(k.map(({ i }) => i)).size < k.length) ||
     hasLoop(goal)
   )
     return "invalid"
   if (
     steps.length > MAX_STEPS ||
     steps.some(
-      ({ t, n }) => n.length > MAX_LINKS || [...t].length > MAX_TEXT_LENGTH
+      ({ t, n, x = "", k = [] }) =>
+        n.length > MAX_LINKS ||
+        [...t].length > MAX_TEXT_LENGTH ||
+        [...x].length > MAX_DESCRIPTION_LENGTH ||
+        k.length > MAX_TASKS ||
+        k.some(({ t }) => [...t].length > MAX_TEXT_LENGTH)
     ) ||
     [...(goal.project?.name ?? "")].length > MAX_PROJECT_NAME_LENGTH ||
     goalBytes(goal) > MAX_GOAL_BYTES
@@ -96,6 +104,11 @@ export function goalProblem(goal: Goal): "invalid" | "too-large" | null {
 const sameList = (a: string[], b: string[]) =>
   a.length === b.length && a.every((x, i) => x === b[i])
 
+/** Whether two steps have the same tasks, in the same order, or both none. */
+export const sameTasks = (a: Task[] = [], b: Task[] = []) =>
+  a.length === b.length &&
+  a.every((x, i) => x.i === b[i].i && x.t === b[i].t && x.d === b[i].d)
+
 const sameStep = (a: Step, b: Step | undefined) =>
   b !== undefined &&
   a.t === b.t &&
@@ -103,7 +116,9 @@ const sameStep = (a: Step, b: Step | undefined) =>
   a.d === b.d &&
   a.w === b.w &&
   a.u === b.u &&
-  sameList(a.n, b.n)
+  a.x === b.x &&
+  sameList(a.n, b.n) &&
+  sameTasks(a.k, b.k)
 
 /** Whether two goals belong to the same project, or both to none. */
 export const sameProject = (a: Project | undefined, b: Project | undefined) =>
@@ -139,6 +154,18 @@ function tidyProject(project: Project | undefined): Project | undefined {
   if (NOT_BLANK.test(name) && ID_PATTERN.test(icon)) return { name, icon }
 }
 
+/** The tasks as the server takes them, without ones whose id is none or repeats an earlier one. */
+function tidyTasks(tasks: Task[] = []): Task[] {
+  const ids = new Set<string>()
+  const kept: Task[] = []
+  for (const { i, t, d } of tasks)
+    if (ID_PATTERN.test(i) && !ids.has(i)) {
+      ids.add(i)
+      kept.push({ i, t: tidyText(t), d })
+    }
+  return kept
+}
+
 /**
  * The links of the steps that are connected to the goal, without repeated ones, ones to missing steps and ones
  * that lead back to a step they come from.
@@ -170,22 +197,27 @@ function tidyLinks({ root, nodes }: Goal) {
  * Makes a goal that the app saved one that the server accepts, unless it is over a limit on size. Run it before
  * sending a goal; it changes nothing about a goal that is fine. It repairs what the app doesn't look at: a `doing`
  * or a link whose step is gone, steps that nothing links to, half characters, times that are none, a project without a
- * name or with an icon that is none.
+ * name or with an icon that is none, an empty description or list of tasks, tasks whose id is none or repeats one.
  */
 export function tidyGoal(goal: Goal): Goal {
   const links = tidyLinks(goal)
   const nodes: Goal["nodes"] = {}
-  for (const [id, { t, a, d, w, u }] of Object.entries(goal.nodes)) {
+  for (const [id, step] of Object.entries(goal.nodes)) {
     const n = links.get(id)
-    if (n)
-      nodes[id] = {
-        t: tidyText(t),
-        n,
-        a,
-        d,
-        ...(isTime(w) && { w }),
-        ...(u && { u }),
-      }
+    if (!n) continue
+    const { t, a, d, w, u } = step
+    const x = tidyText(step.x ?? "", MAX_DESCRIPTION_LENGTH)
+    const k = tidyTasks(step.k)
+    nodes[id] = {
+      t: tidyText(t),
+      n,
+      a,
+      d,
+      ...(isTime(w) && { w }),
+      ...(u && { u }),
+      ...(x && { x }),
+      ...(k.length && { k }),
+    }
   }
   const { root, doing, stuck, at } = goal
   const project = tidyProject(goal.project)

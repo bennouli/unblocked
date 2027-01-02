@@ -3,7 +3,7 @@
 // lists its steps makes no difference.
 
 import type { Goal, Step } from "../lib/graph"
-import { goalProblem, reach, sameGoal, sameProject } from "./goal"
+import { goalProblem, reach, sameGoal, sameProject, sameTasks } from "./goal"
 import { MAX_STUCK } from "./limits"
 
 export type Merged =
@@ -47,6 +47,8 @@ function touchedSteps(base: Steps, side: Steps) {
       step.d !== was.d ||
       step.w !== was.w ||
       step.u !== was.u ||
+      step.x !== was.x ||
+      !sameTasks(step.k, was.k) ||
       added.length ||
       removed
     )
@@ -251,6 +253,9 @@ function mergeStep(
   const b = (theirs ?? ours)!
   const w = pick(was?.w, a.w, b.w)
   const u = pick(was?.u, a.u, b.u)
+  const x = pick(was?.x, a.x, b.x)
+  // The tasks are one value: the sent ones win if they differ in anything from the ones before.
+  const k = sameTasks(b.k, was?.k) ? a.k : b.k
   // The order of the side that did more to its links than take some away. Both did: stored first, as in `links`.
   const tookAway = ({ n }: Step) =>
     was?.n.filter((x) => n.includes(x)).join() === n.join()
@@ -262,5 +267,7 @@ function mergeStep(
     d: pick(was?.d, a.d, b.d)!,
     ...(w !== undefined && { w }),
     ...(u && { u }),
+    ...(x && { x }),
+    ...(k?.length && { k }),
   }
 }

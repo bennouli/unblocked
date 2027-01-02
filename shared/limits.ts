@@ -11,6 +11,15 @@ export const MAX_ID_LENGTH = 64
  */
 export const MAX_TEXT_LENGTH = 1000
 
+/** Longest description of a step, in Unicode code points, counted like MAX_TEXT_LENGTH. Some pages of text. */
+export const MAX_DESCRIPTION_LENGTH = 5000
+
+/**
+ * Tasks per step. Each has a text of up to MAX_TEXT_LENGTH. MAX_GOAL_BYTES still holds for the goal as a whole, so a
+ * goal can't have this many long tasks on every step.
+ */
+export const MAX_TASKS = 50
+
 /** Longest name of a project, in Unicode code points, counted like MAX_TEXT_LENGTH. */
 export const MAX_PROJECT_NAME_LENGTH = 100
 

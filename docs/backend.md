@@ -201,6 +201,14 @@ A goal is stored whole, as the JSON the app already uses (`Goal` in `lib/graph.t
   never blocks the one above it, is never started and has no time, and with `d` it is accepted rather than done. Without
   it a step has no `u`; `false` is refused. The goal itself can't be unattainable: a client ignores `u` there. The web app
   keeps the field but shows such a step like any other.
+- `x` is a step's description: what it means, in more words than its text. It is left out when there is none, never
+  `""` (refused: `invalid`), and is up to 5000 code points (over that: `too-large`).
+- `k` is a step's tasks: a checklist inside the step, in order, such as `[{ "i": "t1", "t": "Buy paint", "d": false }]`.
+  `i` is an id, unique within the step (the same one twice: `invalid`; other steps may use it too), `t` the text, up to
+  1000 code points like a step's, and `d` whether it is done. Tasks never block anything and never change the state of
+  their step: a step with open tasks can be done, and one whose tasks are all done isn't. The list is left out when
+  there are none, never `[]` (refused: `invalid`), and has at most 50 (over that: `too-large`). The web app keeps a
+  step's description and tasks but doesn't show them yet.
 - `project: { "name": "…", "icon": "…" }` says which project a goal belongs to. It is left out when the goal belongs to
   none, never `null`. A project is known by its name alone, compared exactly: goals with the same `name` belong to the
   same project. There is no record of projects: one exists while a goal names it. The name is up to 100 code points
@@ -301,8 +309,8 @@ The server merges, so that no client has to. If the stored goal equals `base`, t
 - Blocker links merge as a set: stored ones first, then sent ones. A side has a say about a link only if it has both
   steps; otherwise the link went with the step, and comes back with it.
 - A link that would close a loop is left out. That is always a sent one, and of those the one further from the goal.
-- A step deleted on one side and changed on the other stays. Changed means: its text, answer, done, time, unattainable or links, a new
-  link to it, or that it was started. A link that went with a deleted step is not a change.
+- A step deleted on one side and changed on the other stays. Changed means: its text, answer, done, time, unattainable,
+  description, tasks or links, a new link to it, or that it was started. A link that went with a deleted step is not a change.
 - If every step above it was deleted, the nearest ones come back with it, but not the steps beside it.
 - A step that both sides still have never disappears, even if each took away or deleted what the other one kept it by. It
   gets the link back that it had, stored before sent. If it had none, or that would close a loop, the goal itself links
@@ -313,6 +321,11 @@ The server merges, so that no client has to. If the stored goal equals `base`, t
   knows `u` ignores `doing` and `w` of such a step.
 - `doing`: like any field, but a step that is done is not being done. Then it is the stored one, or none.
 - `at`: the later one.
+- `x`, a step's description: like any field. If the sent step has another one than `base`, or none where `base` had
+  one, it wins; otherwise the stored one stays.
+- `k`, a step's tasks: one value, the whole list. If the sent list differs from the one in `base` in anything (a task
+  added, removed, moved, renamed, done or not), it wins as a whole; otherwise the stored one stays. So when both sides
+  changed a step's tasks, the changes of the stored side are lost.
 - `project`: one value, name and icon together. If the sent goal has another project than `base`, or none where `base`
   had one, it wins; otherwise the stored one stays. So taking a goal out of its project is a change like moving it.
 - The same new goal from two devices (`base` is null) merges by the same rules: nothing was deleted, so all steps of both

@@ -15,7 +15,21 @@ import type { Goal } from "./graph"
 const step = { t: "Hi", n: ["s"], a: true, d: false }
 const goal: Goal = {
   root: "g",
-  nodes: { g: step, s: { ...step, n: [], w: 5, u: true } },
+  nodes: {
+    g: step,
+    s: {
+      ...step,
+      n: [],
+      w: 5,
+      u: true,
+      x: "More",
+      // Two, so that a broken one comes after one that is fine.
+      k: [
+        { i: "t1", t: "Task", d: true },
+        { i: "t2", t: "Task", d: false },
+      ],
+    },
+  },
   doing: "s",
   stuck: { blocker: 0, start: 1 },
   at: 7,
@@ -53,6 +67,8 @@ describe("a goal", () => {
       // These may be missing.
       if (doing === null || (nodes?.s && nodes.s.w === undefined)) continue
       if (nodes?.s && nodes.s.u === undefined) continue
+      if (nodes?.s && (nodes.s.x === undefined || nodes.s.k === undefined))
+        continue
       if (Object.hasOwn(Object(other), "project") && project === undefined)
         continue
       count++

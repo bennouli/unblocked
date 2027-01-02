@@ -133,6 +133,23 @@ describe("syncing", () => {
     expect(page.goals[0].goal).toStrictEqual(made)
   })
 
+  test("a step's description and tasks are stored with it, a field of a task that the server doesn't know isn't", async () => {
+    const client = await signIn(server())
+    const made = goal("Write", { s: "Paint" })
+    made.nodes.s.x = "What it means"
+    made.nodes.s.k = [
+      { i: "t2", t: "Find a brush", d: true },
+      { i: "t1", t: "Buy paint", d: false },
+    ]
+    const sent = structuredClone(made)
+    Object.assign(sent.nodes.s.k![0], { x: 1 })
+    expect(await client.sync(change("a", null, sent))).toMatchObject([
+      { status: "ok" },
+    ])
+    const page = (await (await client.goals()).json()) as GoalsPage
+    expect(page.goals[0].goal).toStrictEqual(made)
+  })
+
   test("changes are applied in order, and a refused one leaves the others alone", async () => {
     const client = await signIn(server())
     const big = goal("x".repeat(1001))

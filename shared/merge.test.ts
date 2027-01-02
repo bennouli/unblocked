@@ -117,6 +117,8 @@ const WHAT = [
   "stuck",
   "undo stuck",
   "project",
+  "describe",
+  "task",
 ]
 
 const edits = (maxLength: number) =>
@@ -173,6 +175,18 @@ function apply(before: Goal, list: Edit[], who: string): Goal {
     else if (what === "project")
       // Some the same on both devices, one that differs in the icon alone.
       g.project = [undefined, ...PROJECTS][value]
+    else if (what === "describe")
+      // Sometimes the same on both devices.
+      at.x = [undefined, "x", "y", `${who}${i}`][value]
+    else if (what === "task") {
+      const k = at.k ?? []
+      const first = k[y % (k.length || 1)]
+      if (value === 0 || !first) k.push({ i: added, t: "", d: false })
+      else if (value === 1) first.d = !first.d
+      else if (value === 2) first.t = `${who}${i}`
+      else k.splice(k.indexOf(first), 1)
+      at.k = k
+    }
     g.at += value
     g = tidyGoal(g)
   })
@@ -180,6 +194,21 @@ function apply(before: Goal, list: Edit[], who: string): Goal {
 }
 
 const start = goal({ goal: step() })
+
+/** Lists of tasks that differ in one thing at a time. */
+const TASKS = [
+  [{ i: "t1", t: "", d: false }],
+  [{ i: "t1", t: "", d: true }],
+  [{ i: "t1", t: "x", d: false }],
+  [
+    { i: "t1", t: "", d: false },
+    { i: "t2", t: "", d: false },
+  ],
+  [
+    { i: "t2", t: "", d: false },
+    { i: "t1", t: "", d: false },
+  ],
+]
 
 const PROJECTS = [
   { name: "Home", icon: "home" },
@@ -202,6 +231,8 @@ const anyGoal: fc.Arbitrary<Goal> = fc
         d: fc.boolean(),
         w: fc.constantFrom(undefined, undefined, 1, 2),
         u: fc.constantFrom(undefined, true as const),
+        x: fc.constantFrom(undefined, undefined, "x", "y"),
+        k: fc.constantFrom(undefined, undefined, ...TASKS),
       }),
       { minLength: 7, maxLength: 7 }
     ),
@@ -215,9 +246,16 @@ const anyGoal: fc.Arbitrary<Goal> = fc
     const nodes: Goal["nodes"] = {}
     let i = 0
     ids.forEach((id, x) => {
-      const { t, d, w, u } = fields[x]
+      const { t, d, w, u, x: about, k } = fields[x]
       const n = ids.slice(x + 1).filter(() => links[i++] === 0)
-      nodes[id] = step(n, { t, d, ...(w && { w }), ...(u && { u }) })
+      nodes[id] = step(n, {
+        t,
+        d,
+        ...(w && { w }),
+        ...(u && { u }),
+        ...(about && { x: about }),
+        ...(k && { k: structuredClone(k) }),
+      })
     })
     // Rather more connected steps than chance gives.
     ids.slice(1).forEach((id, x) => {
@@ -317,7 +355,7 @@ function expectNothingLost(base: Goal, stored: Goal, sent: Goal, result: Goal) {
     }
     for (const field of ["t", "a", "d"] as const)
       expect(result.nodes[id][field]).toBe(expected(field))
-    for (const field of ["w", "u"] as const) {
+    for (const field of ["w", "u", "x"] as const) {
       const was = base.nodes[id]?.[field]
       const changed = having
         .map((g) => g.nodes[id][field])
@@ -326,6 +364,11 @@ function expectNothingLost(base: Goal, stored: Goal, sent: Goal, result: Goal) {
         changed.length ? changed.at(-1) : was
       )
     }
+
+    // The tasks are one value, compared in full.
+    const tasksOf = (g: Goal) => JSON.stringify(g.nodes[id]?.k ?? [])
+    const newTasks = having.filter((g) => tasksOf(g) !== tasksOf(base))
+    expect(tasksOf(result)).toBe(tasksOf(newTasks.at(-1) ?? base))
 
     for (const to of Object.keys(result.nodes)) {
       const say = sides.filter((g) => has(g, id) && has(g, to))

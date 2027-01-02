@@ -15,6 +15,26 @@ export type Step = {
    * above it; here it is still a step like any other. Never `false`: without it, the step has no `u`.
    */
   u?: true
+  /**
+   * description: what the step means, in more words than its text. Left out when there is none, never "". Set by the
+   * iOS app; the web app keeps it but doesn't show it yet.
+   */
+  x?: string
+  /**
+   * tasks: a checklist inside the step, in order. They never block anything and never change the step's state. Left
+   * out when there are none, never []. Set by the iOS app; the web app keeps them but doesn't show them yet.
+   */
+  k?: Task[]
+}
+
+/** One item of a step's checklist. */
+export type Task = {
+  /** id, unique within the step */
+  i: string
+  /** text */
+  t: string
+  /** done */
+  d: boolean
 }
 
 export type Graph = { root: string; nodes: Record<string, Step> }

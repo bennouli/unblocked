@@ -14,10 +14,12 @@ import { APPLE_RETURNS } from "./apple"
 import { goalProblem, ID_PATTERN, isWellFormed, NOT_BLANK } from "./goal"
 import {
   MAX_CHANGES,
+  MAX_DESCRIPTION_LENGTH,
   MAX_LINKS,
   MAX_PROJECT_NAME_LENGTH,
   MAX_STEPS,
   MAX_STUCK,
+  MAX_TASKS,
   MAX_TEXT_LENGTH,
   MAX_TIME,
   MAX_VERSION,
@@ -32,12 +34,22 @@ const stuck = z.int().min(0).max(MAX_STUCK)
 
 // The limits on size in `meta` are only for the JSON Schema. goalProblem enforces them, so that a goal that is too large
 // gets another code than one that is broken.
+const text = z
+  .string()
+  .refine(isWellFormed)
+  .meta({ description: "Text", maxLength: MAX_TEXT_LENGTH })
+
+const taskSchema = z
+  .object({
+    i: id.meta({ description: "Id, unique within the step" }),
+    t: text,
+    d: z.boolean().meta({ description: "Done" }),
+  })
+  .meta({ id: "Task" })
+
 const stepSchema = z
   .object({
-    t: z
-      .string()
-      .refine(isWellFormed)
-      .meta({ description: "Text", maxLength: MAX_TEXT_LENGTH }),
+    t: text,
     n: z.array(id).meta({
       description: "Ids of the steps in its way. No loops.",
       maxItems: MAX_LINKS,
@@ -52,6 +64,17 @@ const stepSchema = z
     u: z.literal(true).optional().meta({
       description:
         "Unattainable: nothing one can simply do, such as a fear. Left out when it isn't, never false.",
+    }),
+    // Left out rather than empty, like `u`.
+    x: z.string().min(1).refine(isWellFormed).optional().meta({
+      description:
+        'Description: what the step means, in more words. Left out when there is none, never "".',
+      maxLength: MAX_DESCRIPTION_LENGTH,
+    }),
+    k: z.array(taskSchema).min(1).optional().meta({
+      description:
+        "Tasks: a checklist inside the step, in order. They never block anything and never change the step's state. Left out when there are none, never []. Their ids are unique within the step.",
+      maxItems: MAX_TASKS,
     }),
   })
   .meta({ id: "Step" })

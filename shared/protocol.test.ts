@@ -4,9 +4,11 @@ import { z } from "zod"
 import type { Goal } from "../lib/graph"
 import {
   MAX_CHANGES,
+  MAX_DESCRIPTION_LENGTH,
   MAX_PROJECT_NAME_LENGTH,
   MAX_STEPS,
   MAX_STUCK,
+  MAX_TASKS,
   MAX_TEXT_LENGTH,
   MAX_TIME,
   MAX_VERSION,
@@ -36,7 +38,19 @@ const goal = (): Goal => ({
   root: "goal",
   nodes: {
     goal: { t: "Goal", n: ["a"], a: true, d: false },
-    a: { t: "Step", n: [], a: false, d: false, w: 5, u: true },
+    a: {
+      t: "Step",
+      n: [],
+      a: false,
+      d: false,
+      w: 5,
+      u: true,
+      x: "What it means",
+      k: [
+        { i: "t1", t: "One", d: true },
+        { i: "t2", t: "", d: false },
+      ],
+    },
   },
   doing: "a",
   stuck: { blocker: 1, start: 0 },
@@ -68,6 +82,19 @@ describe("readGoal", () => {
     ["nodes.a.w", 0],
     ["nodes.a.w", undefined],
     ["nodes.a.u", undefined],
+    ["nodes.a.x", undefined],
+    ["nodes.a.x", " "],
+    ["nodes.a.x", "👍".repeat(MAX_DESCRIPTION_LENGTH)],
+    ["nodes.a.k", undefined],
+    ["nodes.a.k.0.t", "👍".repeat(MAX_TEXT_LENGTH)],
+    [
+      "nodes.a.k",
+      Array.from({ length: MAX_TASKS }, (_, i) => ({
+        i: `${i}`,
+        t: "",
+        d: false,
+      })),
+    ],
     ["stuck.start", MAX_STUCK],
     ["stuck.blocker", 0],
     ["doing", null],
@@ -98,6 +125,24 @@ describe("readGoal", () => {
     ["nodes.a.w", 1.5],
     ["nodes.a.w", MAX_TIME + 1],
     ["nodes.a.w", Infinity],
+    ["nodes.a.x", ""],
+    ["nodes.a.x", null],
+    ["nodes.a.x", 1],
+    ["nodes.a.x", "\ud83d"],
+    ["nodes.a.k", []],
+    ["nodes.a.k", null],
+    ["nodes.a.k", { i: "t1", t: "", d: false }],
+    ["nodes.a.k.0", null],
+    ["nodes.a.k.0.i", undefined],
+    ["nodes.a.k.0.i", ""],
+    ["nodes.a.k.0.i", "T1"],
+    ["nodes.a.k.0.i", "constructor"],
+    ["nodes.a.k.0.i", "t2"],
+    ["nodes.a.k.0.t", undefined],
+    ["nodes.a.k.0.t", 1],
+    ["nodes.a.k.0.t", "\ud83d"],
+    ["nodes.a.k.0.d", undefined],
+    ["nodes.a.k.0.d", 0],
     ["doing", undefined],
     ["doing", "gone"],
     ["stuck.start", -1],
@@ -127,7 +172,7 @@ describe("readGoal", () => {
     expect(readGoal(value)).toEqual({ ok: false, reason: "invalid" })
   })
 
-  test.each(["x", "nodes.a.x", "stuck.x", "project.x"])(
+  test.each(["x", "nodes.a.y", "nodes.a.k.0.x", "stuck.x", "project.x"])(
     "ignores a field it doesn't know, %s, and leaves it out",
     (path) => {
       expect(readGoal(goalWith(path, 1))).toEqual({ ok: true, goal: goal() })
@@ -153,6 +198,7 @@ describe("readGoal", () => {
       json.replace('"a":{', '"a":{"__proto__":1,'),
       json.replace('"stuck":{', '"stuck":{"__proto__":1,'),
       json.replace('"project":{', '"project":{"__proto__":1,'),
+      json.replace('{"i":', '{"__proto__":1,"i":'),
       json.replace("{", '{"__proto__":1,'),
     ]) {
       expect(text).not.toBe(json)
@@ -165,6 +211,22 @@ describe("readGoal", () => {
   test("has another reason for a goal over a limit", () => {
     const long = goalWith("nodes.a.t", "x".repeat(MAX_TEXT_LENGTH + 1))
     expect(readGoal(long)).toEqual({ ok: false, reason: "too-large" })
+    for (const [path, value] of [
+      ["nodes.a.x", "x".repeat(MAX_DESCRIPTION_LENGTH + 1)],
+      ["nodes.a.k.0.t", "x".repeat(MAX_TEXT_LENGTH + 1)],
+      [
+        "nodes.a.k",
+        Array.from({ length: MAX_TASKS + 1 }, (_, i) => ({
+          i: `${i}`,
+          t: "",
+          d: false,
+        })),
+      ],
+    ] as const)
+      expect(readGoal(goalWith(path, value))).toEqual({
+        ok: false,
+        reason: "too-large",
+      })
     const name = "x".repeat(MAX_PROJECT_NAME_LENGTH + 1)
     expect(readGoal(goalWith("project.name", name))).toEqual({
       ok: false,
@@ -417,6 +479,7 @@ describe("JSON Schema", () => {
         "Project",
         "Step",
         "SyncRequest",
+        "Task",
       ],
       [
         "#/$defs/SyncResponse",
@@ -425,8 +488,9 @@ describe("JSON Schema", () => {
         "Step",
         "SyncAnswer",
         "SyncResponse",
+        "Task",
       ],
-      ["#/$defs/GoalsPage", "Goal", "GoalsPage", "Project", "Step"],
+      ["#/$defs/GoalsPage", "Goal", "GoalsPage", "Project", "Step", "Task"],
       ["#/$defs/Error", "Error"],
     ])
     expect(() => z.toJSONSchema(goalsQuerySchema)).not.toThrow()
@@ -439,7 +503,16 @@ describe("JSON Schema", () => {
       maxLength: MAX_TEXT_LENGTH,
     })
     expect(Step.properties!.n).toMatchObject({ uniqueItems: true })
-    const { Project } = z.toJSONSchema(goalSchema).$defs!
+    expect(Step.properties!.x).toMatchObject({
+      minLength: 1,
+      maxLength: MAX_DESCRIPTION_LENGTH,
+    })
+    expect(Step.properties!.k).toMatchObject({
+      minItems: 1,
+      maxItems: MAX_TASKS,
+    })
+    const { Project, Task } = z.toJSONSchema(goalSchema).$defs!
+    expect(Task.properties!.t).toMatchObject({ maxLength: MAX_TEXT_LENGTH })
     expect(Project.properties!.name).toMatchObject({
       maxLength: MAX_PROJECT_NAME_LENGTH,
     })
